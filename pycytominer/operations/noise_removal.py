@@ -82,8 +82,8 @@ def noise_removal(
                 f"The length of input list: {len(noise_removal_perturb_groups)} is not equivalent to your "
                 f"data: {profiles.shape[0]}"
             )
-        # Assign the group info to the the noise_removal_perturb_groups
-        group_info = pd.Series(noise_removal_perturb_groups)
+        # Assign the group info to the noise_removal_perturb_groups, aligned to profiles.index
+        group_info = pd.Series(noise_removal_perturb_groups, index=profiles.index)
     else:
         # Raise an error if the input is not a list or a string
         raise TypeError(
