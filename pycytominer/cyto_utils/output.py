@@ -98,7 +98,7 @@ def output(
     if output_type is None:
         # seting suffix to lowercase to avoid case sensitivity issues
         suffix = (
-            pathlib.Path(output_filename).suffix.lower() 
+            pathlib.Path(output_filename).suffix.lower()
             if isinstance(output_filename, (str, os.PathLike))
             else ""
         )
