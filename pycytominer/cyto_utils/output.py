@@ -2,19 +2,28 @@
 Utility function to compress output data
 """
 
+import os
+import pathlib
 from typing import Any, Literal, Optional, Union
 
 import pandas as pd
 
 COMPRESS_OPTIONS = ["gzip", None]
 
+# setting the suffixes to lowercase to avoid case sensitivity issues
+SUFFIX_OUTPUT_TYPES: dict[
+    str, Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
+] = {
+    ".parquet": "parquet",
+    ".h5ad": "anndata_h5ad",
+    ".zarr": "anndata_zarr",
+}
+
 
 def output(
     df: pd.DataFrame,
     output_filename: str,
-    output_type: Literal[
-        "csv", "parquet", "anndata_h5ad", "anndata_zarr", None
-    ] = "csv",
+    output_type: Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr", None] = None,
     sep: str = ",",
     float_format: Optional[str] = None,
     compression_options: Optional[Union[str, dict[str, Any]]] = {
@@ -31,8 +40,10 @@ def output(
         a pandas dataframe that will be written to file
     output_filename : str
         location of file to write
-    output_type : str, default "csv"
-        type of output file to create
+    output_type : str, optional
+        type of output file to create: "csv", "parquet", "anndata_h5ad" or
+        "anndata_zarr". If None, it is inferred from the output_filename suffix
+        (".parquet", ".h5ad" or ".zarr", case-insensitive), otherwise "csv".
     sep : str
         file delimiter
     float_format : str, default None
@@ -86,9 +97,14 @@ def output(
         )
     """
 
-    # ensure a default output type
     if output_type is None:
-        output_type = "csv"
+        # seting suffix to lowercase to avoid case sensitivity issues
+        suffix = (
+            pathlib.Path(output_filename).suffix.lower()
+            if isinstance(output_filename, (str, os.PathLike))
+            else ""
+        )
+        output_type = SUFFIX_OUTPUT_TYPES.get(suffix, "csv")
 
     if output_type == "csv":
         compression_options = set_compression_method(compression=compression_options)

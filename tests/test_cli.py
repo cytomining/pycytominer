@@ -499,3 +499,34 @@ def test_cli_feature_select_blocklist_explicit(tmp_path: pathlib.Path) -> None:
     assert "Feature_1" not in result.columns
     assert "Feature_3" not in result.columns
     assert "Feature_2" in result.columns
+
+
+@pytest.mark.parametrize(
+    "command,kwargs",
+    [
+        ("aggregate", {"features": "Feature_1"}),
+        ("annotate", {"join_on": "Metadata_well_position,Metadata_Well"}),
+        ("normalize", {"features": "Feature_1"}),
+        ("feature_select", {"features": "Feature_1"}),
+        ("consensus", {"features": "Feature_1"}),
+    ],
+)
+def test_cli_infers_output_type_from_filename(
+    tmp_path: pathlib.Path, command: str, kwargs: dict
+) -> None:
+    """Without --output_type, a .parquet output file is written as Parquet."""
+    _, profiles_path = _write_profiles(tmp_path)
+    if command == "annotate":
+        platemap_path = tmp_path / "platemap.csv"
+        pd.DataFrame({
+            "well_position": ["A01", "A02"],
+            "Treatment": ["control", "drug"],
+        }).to_csv(platemap_path, index=False)
+        kwargs = {**kwargs, "platemap": str(platemap_path)}
+    output_path = tmp_path / "out.parquet"
+
+    getattr(PycytominerCLI(), command)(
+        profiles=str(profiles_path), output_file=str(output_path), **kwargs
+    )
+
+    assert output_path.read_bytes()[:4] == b"PAR1"

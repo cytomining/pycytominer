@@ -68,7 +68,7 @@ class PycytominerCLI:
         image_features: bool = False,
         operation: str = "median",
         output_type: Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
-        | None = "csv",
+        | None = None,
         compute_object_count: bool = False,
         object_feature: str = "Metadata_ObjectNumber",
         subset_data_file: str | None = None,
@@ -84,7 +84,7 @@ class PycytominerCLI:
             features: Feature list or "infer" to infer CellProfiler features.
             image_features: Whether inferred features should include numeric image features.
             operation: Aggregation operation ("median" or "mean").
-            output_type: Output type to write.
+            output_type: Output type to write. Inferred from output_file if unset.
             compute_object_count: Whether to compute object counts.
             object_feature: Column used for object counting.
             subset_data_file: Optional path to a subset dataframe for filtering.
@@ -132,7 +132,7 @@ class PycytominerCLI:
         output_file: str,
         join_on: str | Sequence[str] = "Metadata_well_position,Metadata_Well",
         output_type: Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
-        | None = "csv",
+        | None = None,
         add_metadata_id_to_platemap: bool = True,
         format_broad_cmap: bool = False,
         clean_cellprofiler: bool = True,
@@ -148,7 +148,7 @@ class PycytominerCLI:
             platemap: Path to the platemap file.
             output_file: Path to the output file to write.
             join_on: Join keys (platemap, profiles).
-            output_type: Output type to write.
+            output_type: Output type to write. Inferred from output_file if unset.
             add_metadata_id_to_platemap: Whether to prefix platemap columns.
             format_broad_cmap: Whether to format Broad CMAP metadata.
             clean_cellprofiler: Whether to clean CellProfiler feature names.
@@ -199,7 +199,7 @@ class PycytominerCLI:
         method: str = "standardize",
         drop_cosmicqc_rows: bool = False,
         output_type: Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
-        | None = "csv",
+        | None = None,
         compression_options: str | dict[str, Any] | None = None,
         float_format: str | None = None,
         mad_robustize_epsilon: float | None = 1e-18,
@@ -222,7 +222,7 @@ class PycytominerCLI:
             samples: Query string to choose normalization samples.
             method: Normalization method.
             drop_cosmicqc_rows: Whether to drop rows flagged by Metadata_cqc_ columns.
-            output_type: Output type to write.
+            output_type: Output type to write. Inferred from output_file if unset.
             compression_options: Compression options for writing output.
             float_format: Decimal precision for output formatting.
             mad_robustize_epsilon: Robust MAD epsilon parameter.
@@ -289,7 +289,7 @@ class PycytominerCLI:
         samples: str = "all",
         operation: str | Sequence[str] = "variance_threshold",
         output_type: Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
-        | None = "csv",
+        | None = None,
         na_cutoff: float = 0.05,
         corr_threshold: float = 0.9,
         corr_method: str = "pearson",
@@ -313,7 +313,7 @@ class PycytominerCLI:
             image_features: Whether profiles include image features.
             samples: Query string to choose selection samples.
             operation: Operation(s) to apply, comma-delimited for multiple.
-            output_type: Output type to write.
+            output_type: Output type to write. Inferred from output_file if unset.
             na_cutoff: Missing value cutoff for dropping columns.
             corr_threshold: Correlation threshold for dropping columns.
             corr_method: Correlation method.
@@ -395,7 +395,7 @@ class PycytominerCLI:
         operation: str = "median",
         features: str | Sequence[str] = "infer",
         output_type: Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
-        | None = "csv",
+        | None = None,
         compression_options: str | dict[str, Any] | None = None,
         float_format: str | None = None,
         modz_method: str = "spearman",
@@ -410,7 +410,7 @@ class PycytominerCLI:
             replicate_columns: Metadata columns to aggregate by.
             operation: Consensus operation ("median", "mean", or "modz").
             features: Feature list or "infer" to infer CellProfiler features.
-            output_type: Output type to write.
+            output_type: Output type to write. Inferred from output_file if unset.
             compression_options: Compression options for writing output.
             float_format: Decimal precision for output formatting.
             modz_method: MODZ correlation method.

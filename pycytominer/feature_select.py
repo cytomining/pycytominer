@@ -33,7 +33,7 @@ def feature_select(
     output_file: Optional[str] = None,
     output_type: Optional[
         Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
-    ] = "csv",
+    ] = None,
     na_cutoff: float = 0.05,
     corr_threshold: float = 0.9,
     corr_method: str = "pearson",
@@ -76,7 +76,8 @@ def feature_select(
         suffixed with "_normalized_variable_selected.csv".
     output_type : str, optional
         If provided, will write feature selected profiles as a specified file type (either CSV or parquet).
-        If not specified and output_file is provided, then the file will be outputed as CSV as default.
+        If not specified, it is inferred from the output_file suffix (".parquet",
+        ".h5ad" or ".zarr"), otherwise CSV.
     na_cutoff : float, default 0.05
         Proportion of missing values in a column to tolerate before removing.
     corr_threshold : float, default 0.9
