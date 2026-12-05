@@ -87,7 +87,6 @@ def infer_cp_features(
     """
 
     compartments = convert_compartment_format_to_list(compartments)
-    # title() breaks CamelCase feature groups, so also match those ("_") as typed
     prefixes = (
         *(x.title() for x in compartments),
         *(x for x in compartments if "_" in x),
