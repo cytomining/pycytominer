@@ -323,7 +323,7 @@ def test_output_explicit_type_overrides_filename(tmp_path: pathlib.Path):
 def test_core_functions_infer_type_from_filename(
     tmp_path: pathlib.Path, function, kwargs: dict
 ):
-    """The core functions must not override inference with a "csv" default (#624)."""
+    """The core functions must not override inference with a "csv" default."""
     profiles = pd.DataFrame({
         "Metadata_Plate": ["P1"] * 4,
         "Metadata_Well": ["A01", "A01", "A02", "A02"],

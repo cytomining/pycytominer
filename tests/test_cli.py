@@ -514,7 +514,7 @@ def test_cli_feature_select_blocklist_explicit(tmp_path: pathlib.Path) -> None:
 def test_cli_infers_output_type_from_filename(
     tmp_path: pathlib.Path, command: str, kwargs: dict
 ) -> None:
-    """Without --output_type, a .parquet output file is written as Parquet (#624)."""
+    """Without --output_type, a .parquet output file is written as Parquet."""
     _, profiles_path = _write_profiles(tmp_path)
     if command == "annotate":
         platemap_path = tmp_path / "platemap.csv"
