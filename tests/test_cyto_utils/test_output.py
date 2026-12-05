@@ -7,6 +7,7 @@ import time
 import pandas as pd
 import pytest
 
+from pycytominer import aggregate, annotate, consensus, feature_select, normalize
 from pycytominer.cyto_utils.anndata_utils import is_anndata
 from pycytominer.cyto_utils.output import (
     check_compression_method,
@@ -245,3 +246,92 @@ def test_output_no_timestamp():
         compression_options=TEST_COMPRESSION_OPTIONS,
     )
     assert buffer_output != buffer.getvalue()
+
+
+def _written_format(path: pathlib.Path) -> str:
+    """Identify the on-disk format from the file contents, not the filename."""
+    if anndata_format := is_anndata(path):
+        return f"anndata_{anndata_format}"
+    return "parquet" if path.read_bytes()[:4] == b"PAR1" else "csv"
+
+
+@pytest.mark.parametrize(
+    "filename,expected_format",
+    [
+        ("profiles.csv", "csv"),
+        ("profiles.csv.gz", "csv"),
+        ("profiles.tsv", "csv"),
+        ("profiles", "csv"),
+        ("profiles.parquet", "parquet"),
+        ("plate.1.PARQUET", "parquet"),
+        ("profiles.h5ad", "anndata_h5ad"),
+        ("profiles.zarr", "anndata_zarr"),
+    ],
+)
+def test_output_infers_type_from_filename(
+    tmp_path: pathlib.Path, filename: str, expected_format: str
+):
+    """Tests for the output function inferring the output type from the filename."""
+    result = output(
+        df=DATA_DF,
+        output_filename=tmp_path / filename,
+        compression_options=None,
+    )
+
+    assert _written_format(pathlib.Path(result)) == expected_format
+
+
+def test_output_explicit_type_overrides_filename(tmp_path: pathlib.Path):
+    result = output(
+        df=DATA_DF,
+        output_filename=tmp_path / "profiles.parquet",
+        output_type="csv",
+        compression_options=None,
+    )
+
+    pd.testing.assert_frame_equal(pd.read_csv(result), DATA_DF)
+
+
+@pytest.mark.parametrize(
+    "function,kwargs",
+    [
+        (
+            aggregate,
+            {"strata": ["Metadata_Well"], "features": ["Cells_AreaShape_Area"]},
+        ),
+        (
+            annotate,
+            {
+                "platemap": pd.DataFrame({"Metadata_well_position": ["A01", "A02"]}),
+                "join_on": ["Metadata_well_position", "Metadata_Well"],
+            },
+        ),
+        (normalize, {"features": ["Cells_AreaShape_Area"]}),
+        (
+            feature_select,
+            {"operation": "variance_threshold", "features": ["Cells_AreaShape_Area"]},
+        ),
+        (
+            consensus,
+            {
+                "replicate_columns": ["Metadata_Well"],
+                "features": ["Cells_AreaShape_Area"],
+            },
+        ),
+    ],
+)
+def test_core_functions_infer_type_from_filename(
+    tmp_path: pathlib.Path, function, kwargs: dict
+):
+    """The core functions must not override inference with a "csv" default (#624)."""
+    profiles = pd.DataFrame({
+        "Metadata_Plate": ["P1"] * 4,
+        "Metadata_Well": ["A01", "A01", "A02", "A02"],
+        "Cells_AreaShape_Area": [1.0, 2.0, 3.0, 5.0],
+    })
+
+    result = function(
+        profiles=profiles, output_file=tmp_path / "profiles.parquet", **kwargs
+    )
+
+    assert _written_format(pathlib.Path(result)) == "parquet"
