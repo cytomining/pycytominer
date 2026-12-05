@@ -11,7 +11,9 @@ import pandas as pd
 COMPRESS_OPTIONS = ["gzip", None]
 
 # setting the suffixes to lowercase to avoid case sensitivity issues
-SUFFIX_OUTPUT_TYPES = {
+SUFFIX_OUTPUT_TYPES: dict[
+    str, Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
+] = {
     ".parquet": "parquet",
     ".h5ad": "anndata_h5ad",
     ".zarr": "anndata_zarr",
