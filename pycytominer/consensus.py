@@ -20,7 +20,7 @@ def consensus(
     output_file: Optional[str] = None,
     output_type: Optional[
         Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
-    ] = "csv",
+    ] = None,
     compression_options: Optional[Union[str, dict[str, Any]]] = None,
     float_format: Optional[str] = None,
     modz_args: Optional[dict[str, Union[int, float, str]]] = {"method": "spearman"},
@@ -45,7 +45,8 @@ def consensus(
         return the normalized profiles as output.
     output_type : str, optional
         If provided, will write consensus profiles as a specified file type (either CSV or parquet).
-        If not specified and output_file is provided, then the file will be outputed as CSV as default.
+        If not specified, it is inferred from the output_file suffix (".parquet",
+        ".h5ad" or ".zarr"), otherwise CSV.
     compression_options : str or dict, optional
         Contains compression options as input to
         pd.DataFrame.to_csv(compression=compression_options). pandas version >= 1.2.
