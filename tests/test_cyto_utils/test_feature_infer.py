@@ -64,7 +64,10 @@ def test_feature_infer_compartments():
 
 
 def test_feature_infer_feature_group_compartment():
-    # https://github.com/cytomining/pycytominer/issues/122
+    """Testing that a feature group compartment is matched as typed, while a 
+    plain compartment is still matched as title-cased."""
+
+    # creating df with title case and camel case feature group compartments
     profiles = pd.DataFrame({
         "Cytoplasm_RadialDistribution_FracAtD_DNA": [1.0],
         "Cytoplasm_Texture_Contrast_DNA": [1.0],
