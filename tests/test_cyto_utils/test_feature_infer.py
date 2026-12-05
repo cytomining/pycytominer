@@ -64,7 +64,7 @@ def test_feature_infer_compartments():
 
 
 def test_feature_infer_feature_group_compartment():
-    """Testing that a feature group compartment is matched as typed, while a 
+    """Testing that a feature group compartment is matched as typed, while a
     plain compartment is still matched as title-cased."""
 
     # creating df with title case and camel case feature group compartments
