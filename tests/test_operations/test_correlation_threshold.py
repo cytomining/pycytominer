@@ -140,7 +140,7 @@ def _pair_by_pair_excluded(df: pd.DataFrame, threshold: float, method: str) -> s
 def test_correlation_threshold_matches_pair_by_pair_rule(
     case: str, threshold: float, method: str
 ):
-    """The excluded features must equal those of the one-pair-at-a-time rule (#633)."""
+    """The excluded features must equal those of the one-pair-at-a-time rule."""
     rng = np.random.default_rng(0)
     # 4 hidden factors give many strongly correlated features, as in CellProfiler data
     values = rng.normal(size=(30, 4)) @ rng.normal(size=(4, 25))
