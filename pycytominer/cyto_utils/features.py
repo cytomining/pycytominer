@@ -65,7 +65,9 @@ def infer_cp_features(
     profiles : pd.DataFrame
         DataFrame from which features are to be inferred.
     compartments : list of str, default ["Cells", "Nuclei", "Cytoplasm"]
-        Compartments from which Cell Painting features were extracted.
+        Compartments from which Cell Painting features were extracted. Values are
+        title-cased before matching. A value that contains ``_``, such as the
+        feature group ``Cells_RadialDistribution``, is also matched as typed.
     metadata : bool, default False
         Whether or not to infer metadata features.
         If metadata is set to True, find column names that begin with the `Metadata_` prefix.
@@ -85,14 +87,18 @@ def infer_cp_features(
     """
 
     compartments = convert_compartment_format_to_list(compartments)
-    compartments = [x.title() for x in compartments]
+    # title() breaks CamelCase feature groups, so also match those ("_") as typed
+    prefixes = (
+        *(x.title() for x in compartments),
+        *(x for x in compartments if "_" in x),
+    )
 
     if image_features:
-        compartments = list({"Image", *compartments})
+        prefixes += ("Image",)
 
     features = []
     for col in profiles.columns.tolist():
-        if not any(col.startswith(x.title()) for x in compartments):
+        if not col.startswith(prefixes):
             continue
 
         # Exclude nested object payloads while allowing scalar object values.
