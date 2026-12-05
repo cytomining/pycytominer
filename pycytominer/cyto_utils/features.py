@@ -65,9 +65,7 @@ def infer_cp_features(
     profiles : pd.DataFrame
         DataFrame from which features are to be inferred.
     compartments : list of str, default ["Cells", "Nuclei", "Cytoplasm"]
-        Compartments from which Cell Painting features were extracted. Values are
-        title-cased before matching. A value that contains ``_``, such as the
-        feature group ``Cells_RadialDistribution``, is also matched as typed.
+        Compartments from which Cell Painting features were extracted.
     metadata : bool, default False
         Whether or not to infer metadata features.
         If metadata is set to True, find column names that begin with the `Metadata_` prefix.
