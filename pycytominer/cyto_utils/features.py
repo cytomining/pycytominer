@@ -85,14 +85,17 @@ def infer_cp_features(
     """
 
     compartments = convert_compartment_format_to_list(compartments)
-    compartments = [x.title() for x in compartments]
+    prefixes = (
+        *(x.title() for x in compartments),
+        *(x for x in compartments if "_" in x),
+    )
 
     if image_features:
-        compartments = list({"Image", *compartments})
+        prefixes += ("Image",)
 
     features = []
     for col in profiles.columns.tolist():
-        if not any(col.startswith(x.title()) for x in compartments):
+        if not col.startswith(prefixes):
             continue
 
         # Exclude nested object payloads while allowing scalar object values.

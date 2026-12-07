@@ -63,6 +63,24 @@ def test_feature_infer_compartments():
     assert features2 == expected2
 
 
+def test_feature_infer_feature_group_compartment():
+    """Testing that a feature group compartment is matched as typed, while a
+    plain compartment is still matched as title-cased."""
+
+    # creating df with title case and camel case feature group compartments
+    profiles = pd.DataFrame({
+        "Cytoplasm_RadialDistribution_FracAtD_DNA": [1.0],
+        "Cytoplasm_Texture_Contrast_DNA": [1.0],
+        "Cells_RadialDistribution_FracAtD_DNA": [1.0],
+    })
+
+    # a CamelCase feature group is matched as typed; a plain compartment still works
+    # (test_feature_infer_compartments covers plain values not matching as typed)
+    for compartment in ["Cytoplasm_RadialDistribution", "Cytoplasm"]:
+        expected = [x for x in profiles.columns if x.startswith(compartment)]
+        assert infer_cp_features(profiles, compartments=compartment) == expected
+
+
 def test_feature_infer_image():
     features = infer_cp_features(profiles=data_df, image_features=True)
     expected = [
