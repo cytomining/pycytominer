@@ -104,15 +104,21 @@ def output(
     is_path = isinstance(output_filename, (str, os.PathLike))
     suffix = pathlib.Path(output_filename).suffix.lower() if is_path else ""
 
+    # if no output_type is specified, infer from the suffix of the output_filename
     if output_type is None:
         output_type = SUFFIX_OUTPUT_TYPES.get(suffix, "csv")
 
+    # if the output is .csv check if compression is specified
     if output_type == "csv":
+        # if the output is .csv.gz and compression is specified, validate the compression method
         if suffix == ".gz" and compression_options in ("infer", None):
             compression_options = GZIP_OPTIONS
+
+        # if the output is .csv and compression is specified, validate the compression method
         elif compression_options == "infer":
             compression_options = None if is_path else GZIP_OPTIONS
 
+        # setting compression options
         compression_options = set_compression_method(compression=compression_options)
 
         df.to_csv(
