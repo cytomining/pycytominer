@@ -502,7 +502,7 @@ def test_cli_feature_select_blocklist_explicit(tmp_path: pathlib.Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "command,kwargs",
+    "parameterized_cli_command,kwargs",
     [
         ("aggregate", {"features": "Feature_1"}),
         ("annotate", {"join_on": "Metadata_well_position,Metadata_Well"}),
@@ -512,11 +512,11 @@ def test_cli_feature_select_blocklist_explicit(tmp_path: pathlib.Path) -> None:
     ],
 )
 def test_cli_infers_output_type_from_filename(
-    tmp_path: pathlib.Path, command: str, kwargs: dict
+    tmp_path: pathlib.Path, parameterized_cli_command: str, kwargs: dict
 ) -> None:
     """Without --output_type, a .parquet output file is written as Parquet."""
     _, profiles_path = _write_profiles(tmp_path)
-    if command == "annotate":
+    if parameterized_cli_command == "annotate":
         platemap_path = tmp_path / "platemap.csv"
         pd.DataFrame({
             "well_position": ["A01", "A02"],
@@ -525,7 +525,7 @@ def test_cli_infers_output_type_from_filename(
         kwargs = {**kwargs, "platemap": str(platemap_path)}
     output_path = tmp_path / "out.parquet"
 
-    getattr(PycytominerCLI(), command)(
+    getattr(PycytominerCLI(), parameterized_cli_command)(
         profiles=str(profiles_path), output_file=str(output_path), **kwargs
     )
 
