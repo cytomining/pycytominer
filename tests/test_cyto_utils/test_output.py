@@ -9,6 +9,7 @@ import pytest
 
 from pycytominer import aggregate, annotate, consensus, feature_select, normalize
 from pycytominer.cyto_utils.anndata_utils import is_anndata
+from pycytominer.cyto_utils.load import load_profiles
 from pycytominer.cyto_utils.output import (
     check_compression_method,
     output,
@@ -293,7 +294,7 @@ def test_output_explicit_type_overrides_filename(tmp_path: pathlib.Path):
 
 
 @pytest.mark.parametrize(
-    "function,kwargs",
+    "parameterized_pycytominer_function,kwargs",
     [
         (
             aggregate,
@@ -321,7 +322,7 @@ def test_output_explicit_type_overrides_filename(tmp_path: pathlib.Path):
     ],
 )
 def test_core_functions_infer_type_from_filename(
-    tmp_path: pathlib.Path, function, kwargs: dict
+    tmp_path: pathlib.Path, parameterized_pycytominer_function, kwargs: dict
 ):
     """The core functions must not override inference with a "csv" default."""
     profiles = pd.DataFrame({
@@ -330,8 +331,47 @@ def test_core_functions_infer_type_from_filename(
         "Cells_AreaShape_Area": [1.0, 2.0, 3.0, 5.0],
     })
 
-    result = function(
+    result = parameterized_pycytominer_function(
         profiles=profiles, output_file=tmp_path / "profiles.parquet", **kwargs
     )
 
     assert _written_format(pathlib.Path(result)) == "parquet"
+
+
+@pytest.mark.parametrize("writer", ["output", "aggregate"])
+@pytest.mark.parametrize(
+    "filename,gzipped",
+    [("profiles.csv", False), ("profiles.csv.gz", True), ("profiles.CSV.GZ", True)],
+)
+def test_csv_compression_follows_filename(
+    tmp_path: pathlib.Path, writer: str, filename: str, gzipped: bool
+):
+    """Only a .gz filename is gzipped, and either file loads back."""
+    path = tmp_path / filename
+    if writer == "output":
+        output(df=DATA_DF, output_filename=path)
+    else:
+        aggregate(
+            profiles=DATA_DF,
+            strata=["Metadata_plate"],
+            features=["x"],
+            output_file=path,
+        )
+
+    assert (path.read_bytes()[:2] == b"\x1f\x8b") == gzipped
+    assert "Metadata_plate" in load_profiles(path).columns
+
+
+@pytest.mark.parametrize("target", ["file", "buffer"])
+def test_output_gzip_without_gz_filename(tmp_path: pathlib.Path, target: str):
+    """An explicit request still compresses; a nameless buffer keeps gzip default."""
+    if target == "file":
+        path = tmp_path / "profiles.csv"
+        output(df=DATA_DF, output_filename=path, compression_options="gzip")
+        written = path.read_bytes()
+    else:
+        buffer = io.BytesIO()
+        output(df=DATA_DF, output_filename=buffer)
+        written = buffer.getvalue()
+
+    assert written[:2] == b"\x1f\x8b"
