@@ -17,6 +17,7 @@ from pycytominer.cyto_utils import (
     load_npz_locations,
     load_platemap,
     load_profiles,
+    output,
 )
 from pycytominer.cyto_utils.load import (
     infer_delim,
@@ -537,3 +538,17 @@ def test_load_profiles_file_path_input():
     data_file_not_exist: pathlib.Path = pathlib.Path(tmpdir, "file_not_exist.parquet")
     with pytest.raises(FileNotFoundError, match="didn't find the path"):
         load_profiles(data_file_not_exist)
+
+
+@pytest.mark.parametrize("filename", ["profiles.H5AD", "profiles.ZARR"])
+def test_load_profiles_anndata_suffix_ignores_case(tmp_path, filename):
+    """output() infers AnnData from any suffix case, so the loader must too."""
+    profiles = pd.DataFrame({
+        "Metadata_Well": ["A01", "A02"],
+        "Cells_AreaShape_Area": [1.0, 2.0],
+    })
+
+    loaded = load_profiles(output(df=profiles, output_filename=tmp_path / filename))
+
+    assert loaded["Metadata_Well"].tolist() == ["A01", "A02"]
+    assert loaded["Cells_AreaShape_Area"].tolist() == [1.0, 2.0]
