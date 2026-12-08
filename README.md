@@ -199,8 +199,9 @@ Before using the CLI, keep in mind the following conventions:
 - The CLI executes one Pycytominer function per command and writes results to
   disk. For full pipeline orchestration, chain commands in your workflow manager.
 - Output format is inferred from the `--output_file` extension (`.parquet`,
-  `.h5ad` or `.zarr`; anything else is written as CSV). Use `--output_type` to
-  override it.
+  `.h5ad` or `.zarr`; anything else is written as CSV). CSV output is
+  gzip-compressed when the name ends in `.gz`. Use `--output_type` to override the
+  format.
 
 ```bash
 # Aggregate profiles (the .parquet extension selects Parquet output)
