@@ -385,7 +385,7 @@ def load_profiles(
         or (
             # otherwise check for anndata file paths
             isinstance(profiles, (str, pathlib.Path, pathlib.PurePath))
-            and pathlib.Path(profiles).suffix in [".zarr", ".zip", ".h5ad"]
+            and pathlib.Path(profiles).suffix.lower() in [".zarr", ".zip", ".h5ad"]
         )
     ):
         # attempt an import of anndata and raise an error if not installed
