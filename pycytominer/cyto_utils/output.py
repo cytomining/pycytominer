@@ -9,11 +9,14 @@ from typing import Any, Literal, Optional, Union
 import pandas as pd
 
 COMPRESS_OPTIONS = ["gzip", None]
+# mtime is fixed so that the same data always gives the same bytes
+GZIP_OPTIONS = {"method": "gzip", "mtime": 1}
 
-# setting the suffixes to lowercase to avoid case sensitivity issues
+# keys are lowercase; any other suffix, or none, is also written as CSV
 SUFFIX_OUTPUT_TYPES: dict[
     str, Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
 ] = {
+    ".csv": "csv",
     ".parquet": "parquet",
     ".h5ad": "anndata_h5ad",
     ".zarr": "anndata_zarr",
@@ -26,10 +29,7 @@ def output(
     output_type: Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr", None] = None,
     sep: str = ",",
     float_format: Optional[str] = None,
-    compression_options: Optional[Union[str, dict[str, Any]]] = {
-        "method": "gzip",
-        "mtime": 1,
-    },
+    compression_options: Optional[Union[str, dict[str, Any]]] = "infer",
     **kwargs,
 ) -> str:
     """Given an output file and compression options, write file to disk
@@ -50,9 +50,12 @@ def output(
         Decimal precision to use in writing output file as input to
         pd.DataFrame.to_csv(float_format=float_format). For example, use "%.3g" for 3
         decimal precision.
-    compression_options : str or dict, default {"method": "gzip", "mtime": 1}
+    compression_options : str or dict, default "infer"
         Contains compression options as input to
         pd.DataFrame.to_csv(compression=compression_options). pandas version >= 1.2.
+        With "infer" or None, a filename ending in ".gz" is gzip-compressed and any
+        other filename is not. File-like objects are gzip-compressed with "infer"
+        and not compressed with None.
 
     Returns
     -------
@@ -97,16 +100,19 @@ def output(
         )
     """
 
+    # file-like objects (e.g. BytesIO) have no filename and so no suffix
+    is_path = isinstance(output_filename, (str, os.PathLike))
+    suffix = pathlib.Path(output_filename).suffix.lower() if is_path else ""
+
     if output_type is None:
-        # seting suffix to lowercase to avoid case sensitivity issues
-        suffix = (
-            pathlib.Path(output_filename).suffix.lower()
-            if isinstance(output_filename, (str, os.PathLike))
-            else ""
-        )
         output_type = SUFFIX_OUTPUT_TYPES.get(suffix, "csv")
 
     if output_type == "csv":
+        if suffix == ".gz" and compression_options in ("infer", None):
+            compression_options = GZIP_OPTIONS
+        elif compression_options == "infer":
+            compression_options = None if is_path else GZIP_OPTIONS
+
         compression_options = set_compression_method(compression=compression_options)
 
         df.to_csv(
