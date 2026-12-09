@@ -98,7 +98,11 @@ def correlation_threshold(
 
     # of each pair, exclude the feature which comes later in the sorted order
     # (arrays rather than a per-row apply, which is slow with many pairs)
-    excluded = np.where(pair_a.map(position) > pair_b.map(position), pair_a, pair_b)
+    excluded = np.where(
+        pair_a.map(position).to_numpy() > pair_b.map(position).to_numpy(),
+        pair_a,
+        pair_b,
+    )
 
     return list(set(excluded.tolist()))
 
