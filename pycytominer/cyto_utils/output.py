@@ -18,7 +18,7 @@ SUFFIX_OUTPUT_TYPES: dict[
 ] = {
     ".csv": "csv",
     ".tsv": "csv",
-    ".gz": "csv", # e.g. "profiles.csv.gz"; only CSV output can be gzip-compressed
+    ".gz": "csv",  # e.g. "profiles.csv.gz"; only CSV output can be gzip-compressed
     ".parquet": "parquet",
     ".h5ad": "anndata_h5ad",
     ".zarr": "anndata_zarr",
