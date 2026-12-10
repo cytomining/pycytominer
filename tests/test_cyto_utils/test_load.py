@@ -540,9 +540,19 @@ def test_load_profiles_file_path_input():
         load_profiles(data_file_not_exist)
 
 
-@pytest.mark.parametrize("filename", ["profiles.H5AD", "profiles.ZARR"])
-def test_load_profiles_anndata_suffix_ignores_case(tmp_path, filename):
-    """output() infers AnnData from any suffix case, so the loader must too."""
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "profiles.H5AD",
+        "profiles.ZARR",
+        "profiles.H5aD",
+        "profiles.PARQUET",
+        "profiles.CSV",
+        "profiles.CSV.GZ",
+    ],
+)
+def test_load_profiles_suffix_ignores_case(tmp_path, filename):
+    """output() infers the format from any suffix case, so the loader must too."""
     profiles = pd.DataFrame({
         "Metadata_Well": ["A01", "A02"],
         "Cells_AreaShape_Area": [1.0, 2.0],

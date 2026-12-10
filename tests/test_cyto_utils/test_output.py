@@ -166,6 +166,7 @@ def test_output_exception():
         output(
             df=DATA_DF,
             output_filename=output_filename,
+            output_type="csv",
             compression_options="not an option",
         )
 
@@ -262,7 +263,9 @@ def _written_format(path: pathlib.Path) -> str:
         ("profiles.csv", "csv"),
         ("profiles.csv.gz", "csv"),
         ("profiles.tsv", "csv"),
-        ("profiles", "csv"),
+        ("profiles.CSV.GZ", "csv"),
+        ("profiles", "parquet"),
+        ("profiles.txt", "parquet"),
         ("profiles.parquet", "parquet"),
         ("plate.1.PARQUET", "parquet"),
         ("profiles.h5ad", "anndata_h5ad"),
