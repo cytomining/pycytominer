@@ -12,11 +12,13 @@ COMPRESS_OPTIONS = ["gzip", None]
 # mtime is fixed so that the same data always gives the same bytes
 GZIP_OPTIONS = {"method": "gzip", "mtime": 1}
 
-# keys are lowercase; any other suffix, or none, is also written as CSV
+# keys are lowercase; any other suffix, or none, is written as parquet
 SUFFIX_OUTPUT_TYPES: dict[
     str, Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
 ] = {
     ".csv": "csv",
+    ".tsv": "csv",
+    ".gz": "csv", # e.g. "profiles.csv.gz"; only CSV output can be gzip-compressed
     ".parquet": "parquet",
     ".h5ad": "anndata_h5ad",
     ".zarr": "anndata_zarr",
@@ -43,7 +45,9 @@ def output(
     output_type : str, optional
         type of output file to create: "csv", "parquet", "anndata_h5ad" or
         "anndata_zarr". If None, it is inferred from the output_filename suffix
-        (".parquet", ".h5ad" or ".zarr", case-insensitive), otherwise "csv".
+        (case-insensitive): ".csv", ".tsv" or ".gz" give "csv", ".h5ad" and
+        ".zarr" give AnnData, and any other suffix, or none, gives "parquet".
+        File-like objects are written as "csv".
     sep : str
         file delimiter
     float_format : str, default None
@@ -104,9 +108,10 @@ def output(
     is_path = isinstance(output_filename, (str, os.PathLike))
     suffix = pathlib.Path(output_filename).suffix.lower() if is_path else ""
 
-    # if no output_type is specified, infer from the suffix of the output_filename
+    # if no output_type is specified, infer from the suffix of the output_filename;
+    # file-like objects have no name to infer from, so they stay CSV
     if output_type is None:
-        output_type = SUFFIX_OUTPUT_TYPES.get(suffix, "csv")
+        output_type = SUFFIX_OUTPUT_TYPES.get(suffix, "parquet" if is_path else "csv")
 
     # if the output is .csv check if compression is specified
     if output_type == "csv":
