@@ -52,8 +52,8 @@ def annotate(
         If not specified, will return the annotated profiles. We recommend that this output file be suffixed with "_augmented.csv".
     output_type : str, optional
         If provided, will write annotated profiles as a specified file type (either CSV or parquet).
-        If not specified, it is inferred from the output_file suffix (".parquet",
-        ".h5ad" or ".zarr"), otherwise CSV.
+        If not specified, it is inferred from the output_file suffix: ".csv",
+        ".tsv" or ".gz" give CSV, ".h5ad" or ".zarr" give AnnData, otherwise parquet.
     add_metadata_id_to_platemap : bool, default True
         Whether the plate map variables possibly need "Metadata" pre-pended
     format_broad_cmap : bool, default False

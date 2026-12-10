@@ -54,8 +54,8 @@ def aggregate(
         We recommend naming the file based on the plate name.
     output_type : str, optional
         If provided, will write aggregated profiles as a specified file type (either CSV or parquet).
-        If not specified, it is inferred from the output_file suffix (".parquet",
-        ".h5ad" or ".zarr"), otherwise CSV.
+        If not specified, it is inferred from the output_file suffix: ".csv",
+        ".tsv" or ".gz" give CSV, ".h5ad" or ".zarr" give AnnData, otherwise parquet.
     compute_object_count : bool, default False
         Whether or not to compute object counts.
     object_feature : str, default "Metadata_ObjectNumber"

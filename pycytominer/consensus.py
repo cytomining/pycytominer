@@ -45,8 +45,8 @@ def consensus(
         return the normalized profiles as output.
     output_type : str, optional
         If provided, will write consensus profiles as a specified file type (either CSV or parquet).
-        If not specified, it is inferred from the output_file suffix (".parquet",
-        ".h5ad" or ".zarr"), otherwise CSV.
+        If not specified, it is inferred from the output_file suffix: ".csv",
+        ".tsv" or ".gz" give CSV, ".h5ad" or ".zarr" give AnnData, otherwise parquet.
     compression_options : str or dict, optional
         Contains compression options as input to
         pd.DataFrame.to_csv(compression=compression_options). pandas version >= 1.2.
