@@ -5,6 +5,7 @@ specified threshold
 
 from typing import Union
 
+import numpy as np
 import pandas as pd
 
 from pycytominer.cyto_utils.deprecation import deprecate_renamed_parameter
@@ -91,9 +92,16 @@ def correlation_threshold(
     if pairwise_df.shape[0] == 0:
         return []
 
-    # Output the excluded features
-    excluded = pairwise_df.apply(
-        lambda x: determine_high_cor_pair(x, variable_cor_sum), axis="columns"
+    # position of each feature in the sorted order; reversed so the first one wins
+    position = {name: i for i, name in reversed(list(enumerate(variable_cor_sum)))}
+    pair_a, pair_b = pairwise_df["pair_a"], pairwise_df["pair_b"]
+
+    # of each pair, exclude the feature which comes later in the sorted order
+    # (arrays rather than a per-row apply, which is slow with many pairs)
+    excluded = np.where(
+        pair_a.map(position).to_numpy() > pair_b.map(position).to_numpy(),
+        pair_a,
+        pair_b,
     )
 
     return list(set(excluded.tolist()))

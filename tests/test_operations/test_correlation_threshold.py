@@ -1,7 +1,10 @@
+import numpy as np
 import pandas as pd
 import pytest
 
+from pycytominer.cyto_utils import get_pairwise_correlation
 from pycytominer.operations import correlation_threshold
+from pycytominer.operations.correlation_threshold import determine_high_cor_pair
 
 # Build data to use in tests
 data_df = pd.DataFrame({
@@ -100,3 +103,69 @@ def test_correlation_threshold_featureinfer():
     expected_result = ["Cells_y"]
 
     assert correlation_threshold_result == expected_result
+
+
+def _pair_by_pair_excluded(df: pd.DataFrame, threshold: float, method: str) -> set:
+    """Reference result: apply the exclusion rule to one correlated pair at a time."""
+    # select columns as correlation_threshold does: duplicated names expand here
+    df = df.loc[:, list(df.columns)]
+    cor_df, pair_df = get_pairwise_correlation(df, method=method)
+    order = cor_df.abs().sum().sort_values().index
+    return {
+        determine_high_cor_pair(row, order)
+        for _, row in pair_df.query("correlation > @threshold").iterrows()
+    }
+
+
+@pytest.mark.parametrize("method", ["pearson", "spearman"])
+@pytest.mark.parametrize("threshold", [0.2, 0.9])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "plain",
+        "missing_values",
+        "constant",
+        "ties",
+        # This case fails on pandas 3: get_pairwise_correlation now handles
+        # duplicate names, so the test passes and the strict xfail reports
+        # XPASS(strict) as a failure. CI pins pandas 2 (uv.lock), where the
+        # marker has no effect.
+        pytest.param(
+            "duplicate_name",
+            marks=pytest.mark.xfail(
+                int(pd.__version__.split(".")[0]) >= 3,
+                reason="get_pairwise_correlation cannot stack duplicates on pandas 3",
+                raises=ValueError,
+                strict=True,
+            ),
+        ),
+    ],
+)
+def test_correlation_threshold_matches_pair_by_pair_rule(
+    case: str, threshold: float, method: str
+):
+    """The excluded features must equal those of the one-pair-at-a-time rule."""
+    rng = np.random.default_rng(0)
+    # 4 hidden factors give many strongly correlated features, as in CellProfiler data
+    values = rng.normal(size=(30, 4)) @ rng.normal(size=(4, 25))
+    values += 0.1 * rng.normal(size=values.shape)
+    df = pd.DataFrame(values, columns=[f"Cells_f{i}" for i in range(25)])
+
+    if case == "missing_values":
+        df.iloc[::7, ::5] = np.nan
+    elif case == "constant":
+        df["Cells_constant"] = 1.0
+    elif case == "ties":
+        df = df.round(0)
+        df["Cells_copy"] = df["Cells_f0"]
+    elif case == "duplicate_name":
+        df = pd.concat([df, df[["Cells_f0"]]], axis=1)
+
+    expected = _pair_by_pair_excluded(df, threshold, method)
+    result = correlation_threshold(
+        df, features=list(df.columns), threshold=threshold, method=method
+    )
+
+    assert expected, "the case must exclude something to be meaningful"
+    assert len(result) == len(set(result))
+    assert set(result) == expected
