@@ -130,7 +130,7 @@ def resolve_parquet_path(
         if path.suffix.lower() == ".parquet":
             return path
         # If the file does not have a .parquet suffix, check for the parquet
-        # magic bytes "PAR1". A parquet file starts and ends with them. 
+        # magic bytes "PAR1". A parquet file starts and ends with them.
         if path.stat().st_size >= 12:
             with path.open("rb") as file:
                 head = file.read(4)
