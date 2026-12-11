@@ -32,7 +32,7 @@ def annotate(
     clean_cellprofiler: bool = True,
     external_metadata: Optional[Union[str, pd.DataFrame]] = None,
     external_join_on: Optional[Union[str, list[str]]] = None,
-    compression_options: Optional[Union[str, dict[str, str]]] = None,
+    compression_options: Optional[Union[str, dict[str, str]]] = "infer",
     float_format: Optional[str] = None,
     cmap_args: Optional[dict[str, Union[str]]] = None,
     platemap_sep: Optional[str] = None,
@@ -75,9 +75,11 @@ def annotate(
     external_join_on : str or list, optional
         Merge column(s) shared by the annotated profiles and external metadata.
         When provided, these keys are used on both sides of the external merge.
-    compression_options : str or dict, optional
+    compression_options : str or dict, default "infer"
         Contains compression options as input to
         pd.DataFrame.to_csv(compression=compression_options). pandas version >= 1.2.
+        "infer" gzip-compresses CSV output whose name ends in ".gz". None turns
+        compression off and raises a ValueError for such a name.
     float_format : str, optional
         Decimal precision to use in writing output file as input to
         pd.DataFrame.to_csv(float_format=float_format). For example, use "%.3g" for 3

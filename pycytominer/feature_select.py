@@ -39,7 +39,7 @@ def feature_select(
     corr_method: str = "pearson",
     freq_cut: float = 0.05,
     unique_cut: float = 0.01,
-    compression_options: Optional[Union[str, dict[str, Any]]] = None,
+    compression_options: Optional[Union[str, dict[str, Any]]] = "infer",
     float_format: Optional[str] = None,
     blocklist: Optional[Union[str, list[str], Blocklist]] = None,
     blocklist_name: Optional[Union[str, list[str]]] = None,
@@ -93,9 +93,11 @@ def feature_select(
         Ratio (num unique features / num samples). Must range between 0 and 1.
         Remove features less than unique cut. A low unique_cut will remove features
         that have very few different measurements compared to the number of samples.
-    compression_options : str or dict, optional
+    compression_options : str or dict, default "infer"
         Contains compression options as input to
         pd.DataFrame.to_csv(compression=compression_options). pandas version >= 1.2.
+        "infer" gzip-compresses CSV output whose name ends in ".gz". None turns
+        compression off and raises a ValueError for such a name.
     float_format : str, optional
         Decimal precision to use in writing output file as input to
         pd.DataFrame.to_csv(float_format=float_format). For example, use "%.3g" for 3

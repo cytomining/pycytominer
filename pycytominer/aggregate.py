@@ -27,7 +27,7 @@ def aggregate(
     compute_object_count: bool = False,
     object_feature: str = "Metadata_ObjectNumber",
     subset_data_df: Optional[pd.DataFrame] = None,
-    compression_options: Optional[Union[str, dict[str, Any]]] = None,
+    compression_options: Optional[Union[str, dict[str, Any]]] = "infer",
     float_format: Optional[str] = None,
 ) -> pd.DataFrame:
     """Combine profiles by strata groups using given operation.
@@ -62,9 +62,11 @@ def aggregate(
         Object number feature. Only used if compute_object_count=True.
     subset_data_df : pd.DataFrame
         How to subset the input.
-    compression_options : str or dict, optional
+    compression_options : str or dict, default "infer"
         Contains compression options as input to
         pd.DataFrame.to_csv(compression=compression_options). pandas version >= 1.2.
+        "infer" gzip-compresses CSV output whose name ends in ".gz". None turns
+        compression off and raises a ValueError for such a name.
     float_format : str, optional
         Decimal precision to use in writing output file as input to
         pd.DataFrame.to_csv(float_format=float_format). For example, use "%.3g" for 3

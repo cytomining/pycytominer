@@ -21,7 +21,7 @@ def consensus(
     output_type: Optional[
         Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
     ] = None,
-    compression_options: Optional[Union[str, dict[str, Any]]] = None,
+    compression_options: Optional[Union[str, dict[str, Any]]] = "infer",
     float_format: Optional[str] = None,
     modz_args: Optional[dict[str, Union[int, float, str]]] = {"method": "spearman"},
 ) -> pd.DataFrame:
@@ -47,9 +47,11 @@ def consensus(
         If provided, will write consensus profiles as a specified file type (either CSV or parquet).
         If not specified, it is inferred from the output_file suffix: ".csv",
         ".tsv" or ".gz" give CSV, ".h5ad" or ".zarr" give AnnData, otherwise parquet.
-    compression_options : str or dict, optional
+    compression_options : str or dict, default "infer"
         Contains compression options as input to
         pd.DataFrame.to_csv(compression=compression_options). pandas version >= 1.2.
+        "infer" gzip-compresses CSV output whose name ends in ".gz". None turns
+        compression off and raises a ValueError for such a name.
     float_format : str, optional
         Decimal precision to use in writing output file as input to
         pd.DataFrame.to_csv(float_format=float_format). For example, use "%.3g" for 3
