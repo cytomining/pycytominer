@@ -252,8 +252,11 @@ def test_output_no_timestamp():
 
 def _written_format(path: pathlib.Path) -> str:
     """Identify the on-disk format from the file contents, not the filename."""
+    # checking for anndata format first, since anndata files can have a .parquet suffix
     if anndata_format := is_anndata(path):
         return f"anndata_{anndata_format}"
+
+    # return if the file is parquet or csv based on the first 4 bytes of the file
     return "parquet" if path.read_bytes()[:4] == b"PAR1" else "csv"
 
 
@@ -276,11 +279,7 @@ def test_output_infers_type_from_filename(
     tmp_path: pathlib.Path, filename: str, expected_format: str
 ):
     """Tests for the output function inferring the output type from the filename."""
-    result = output(
-        df=DATA_DF,
-        output_filename=tmp_path / filename,
-        compression_options=None,
-    )
+    result = output(df=DATA_DF, output_filename=tmp_path / filename)
 
     assert _written_format(pathlib.Path(result)) == expected_format
 
@@ -378,3 +377,47 @@ def test_output_gzip_without_gz_filename(tmp_path: pathlib.Path, target: str):
         written = buffer.getvalue()
 
     assert written[:2] == b"\x1f\x8b"
+
+
+@pytest.mark.parametrize("compression", [None, {"method": None}])
+def test_output_gz_filename_without_compression_raises(
+    tmp_path: pathlib.Path, compression
+):
+    """A ".gz" name with compression off could not be read back, so it raises."""
+
+    # The error comes before any compute: a missing input file is never read
+    path = tmp_path / "profiles.csv.gz"
+    with pytest.raises(ValueError, match=r"ends in '\.gz'"):
+        output(df=DATA_DF, output_filename=path, compression_options=compression)
+    assert not path.exists()
+
+    # the error comes before any compute: a missing input file is never read
+    with pytest.raises(ValueError, match=r"ends in '\.gz'"):
+        aggregate(
+            profiles=str(tmp_path / "missing.csv"),
+            strata=["Metadata_plate"],
+            features=["x"],
+            output_file=path,
+            compression_options=compression,
+        )
+
+
+@pytest.mark.parametrize("filename", ["profiles", "profiles.txt"])
+def test_inferred_parquet_output_round_trips(tmp_path: pathlib.Path, filename: str):
+    """Parquet written to an unrecognized name can be read back by the next step."""
+
+    # set aggregate to write parquet to a file with an unrecognized extension
+    path = aggregate(
+        profiles=DATA_DF,
+        strata=["Metadata_plate"],
+        features=["x"],
+        output_file=tmp_path / filename,
+    )
+
+    # check that the file was written as parquet and can be read back
+    assert pathlib.Path(path).exists()
+    assert _written_format(pathlib.Path(path)) == "parquet"
+    assert "Metadata_plate" in load_profiles(path).columns
+
+    # check if normalize can read the generated parquet file
+    normalize(profiles=path, features=["x"], meta_features=["Metadata_plate"])

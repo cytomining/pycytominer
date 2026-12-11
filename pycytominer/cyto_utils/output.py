@@ -57,9 +57,9 @@ def output(
     compression_options : str or dict, default "infer"
         Contains compression options as input to
         pd.DataFrame.to_csv(compression=compression_options). pandas version >= 1.2.
-        With "infer" or None, a filename ending in ".gz" is gzip-compressed and any
-        other filename is not. File-like objects are gzip-compressed with "infer"
-        and not compressed with None.
+        With "infer", a filename ending in ".gz" is gzip-compressed, any other
+        filename is not, and file-like objects are gzip-compressed. None means no
+        compression; it raises a ValueError for a CSV filename ending in ".gz".
 
     Returns
     -------
@@ -103,6 +103,8 @@ def output(
             float_format=None,
         )
     """
+    # check if the output is .csv.gz and compression is specified, validate the compression method
+    check_gz_compression(output_filename, output_type, compression_options)
 
     # file-like objects (e.g. BytesIO) have no filename and so no suffix
     is_path = isinstance(output_filename, (str, os.PathLike))
@@ -116,7 +118,7 @@ def output(
     # if the output is .csv check if compression is specified
     if output_type == "csv":
         # if the output is .csv.gz and compression is specified, validate the compression method
-        if suffix == ".gz" and compression_options in ("infer", None):
+        if suffix == ".gz" and compression_options == "infer":
             compression_options = GZIP_OPTIONS
 
         # if the output is .csv and compression is specified, validate the compression method
@@ -148,6 +150,49 @@ def output(
         )
 
     return output_filename
+
+
+def check_gz_compression(
+    output_filename: Any,
+    output_type: Optional[str],
+    compression_options: Optional[Union[str, dict[str, Any]]],
+) -> None:
+    """Raise a ValueError if a CSV file named ".gz" would be written uncompressed.
+
+    pandas and load_profiles() pick the reader from the filename, so such a file
+    could not be read back. Call this before any compute to fail early.
+
+    Parameters
+    ----------
+    output_filename : str, os.PathLike or file-like
+        location of file to write
+    output_type : str, optional
+        type of output file to create, as passed to output()
+    compression_options : str or dict, optional
+        compression options, as passed to output()
+    """
+    # only check if the output is a path and ends in ".gz" file-like objects
+    # have no suffix
+    if not isinstance(output_filename, (str, os.PathLike)):
+        return
+    if pathlib.Path(output_filename).suffix.lower() != ".gz":
+        return
+
+    # set method to value of compression_options["method"] if compression_options 
+    # is a dict, else set method to compression_options
+    method = (
+        compression_options.get("method") 
+        if isinstance(compression_options, dict)
+        else compression_options
+    )
+
+    # check selected method options
+    # raise ValueError if output_type is None or "csv" and method is None
+    if output_type in (None, "csv") and method is None:
+        raise ValueError(
+            f"{output_filename} ends in '.gz' but compression_options turns compression off. "
+            'Use compression_options="infer" or "gzip", or remove ".gz" from the filename.'
+        )
 
 
 def set_compression_method(compression: Optional[Union[str, dict]]) -> dict[str, Any]:

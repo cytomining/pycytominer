@@ -113,8 +113,9 @@ def resolve_parquet_path(
     Returns
     -------
     pathlib.Path or None
-        Resolved parquet file or dataset directory. Returns None when the path
-        does not point to a parquet-backed source. This helper also resolves
+        Resolved parquet file or dataset directory. A file is parquet when its
+        suffix is ".parquet" or it starts with the parquet magic bytes "PAR1".
+        Returns None when the path does not point to a parquet-backed source. This helper also resolves
         Iceberg-style table directories whose parquet data lives under a
         ``data/`` child directory, such as CytoTable warehouse tables.
     """
@@ -124,9 +125,17 @@ def resolve_parquet_path(
     except FileNotFoundError:
         return None
 
-    if path.is_file() and path.suffix.lower() == ".parquet":
-        return path
+    # Check if provided path is parquet is a file 
+    if path.is_file():
+        if path.suffix.lower() == ".parquet":
+            return path
+        # If the does not have a .parquet suffix, check if
+        # the file starts with the parquet magic bytes "PAR1"
+        with path.open("rb") as file:
+            if file.read(4) == b"PAR1":
+                return path
 
+    # check if provided path is a parquet dataset directory
     if is_path_a_parquet_dataset_dir(path):
         return path
 

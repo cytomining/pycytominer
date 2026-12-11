@@ -10,6 +10,7 @@ import fire
 
 from pycytominer import aggregate, annotate, consensus, feature_select, normalize
 from pycytominer.cyto_utils.load import load_profiles
+from pycytominer.cyto_utils.output import check_gz_compression
 
 
 class PycytominerCLIError(RuntimeError):
@@ -72,7 +73,7 @@ class PycytominerCLI:
         compute_object_count: bool = False,
         object_feature: str = "Metadata_ObjectNumber",
         subset_data_file: str | None = None,
-        compression_options: str | dict[str, Any] | None = None,
+        compression_options: str | dict[str, Any] | None = "infer",
         float_format: str | None = None,
     ) -> str:
         """Aggregate profiles from a file and write the results to disk.
@@ -94,6 +95,10 @@ class PycytominerCLI:
         Returns:
             The output file path.
         """
+        # check for correct compression options if output_file is provided
+        if output_file is not None:
+            check_gz_compression(output_file, output_type, compression_options)
+        
         profiles_df = load_profiles(profiles)
 
         # Process CLI inputs into the data structures Pycytominer expects
@@ -138,7 +143,7 @@ class PycytominerCLI:
         clean_cellprofiler: bool = True,
         external_metadata: str | None = None,
         external_join_on: str | Sequence[str] | None = None,
-        compression_options: str | dict[str, str] | None = None,
+        compression_options: str | dict[str, str] | None = "infer",
         float_format: str | None = None,
     ) -> str:
         """Annotate profiles using a platemap file and write output.
@@ -200,7 +205,7 @@ class PycytominerCLI:
         drop_cosmicqc_rows: bool = False,
         output_type: Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
         | None = None,
-        compression_options: str | dict[str, Any] | None = None,
+        compression_options: str | dict[str, Any] | None = "infer",
         float_format: str | None = None,
         mad_robustize_epsilon: float | None = 1e-18,
         spherize_center: bool = True,
@@ -296,7 +301,7 @@ class PycytominerCLI:
         freq_cut: float = 0.05,
         unique_cut: float = 0.01,
         min_variance: float = 1e-6,
-        compression_options: str | dict[str, Any] | None = None,
+        compression_options: str | dict[str, Any] | None = "infer",
         float_format: str | None = None,
         blocklist: str | list[str] | None = None,
         blocklist_name: str | Sequence[str] | None = None,
@@ -396,7 +401,7 @@ class PycytominerCLI:
         features: str | Sequence[str] = "infer",
         output_type: Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
         | None = None,
-        compression_options: str | dict[str, Any] | None = None,
+        compression_options: str | dict[str, Any] | None = "infer",
         float_format: str | None = None,
         modz_method: str = "spearman",
         modz_min_weight: float = 0.01,

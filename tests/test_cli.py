@@ -62,6 +62,17 @@ def test_cli_aggregate(tmp_path: pathlib.Path) -> None:
     )
 
 
+def test_cli_aggregate_gz_without_compression_raises(tmp_path: pathlib.Path) -> None:
+    """The error comes before the profiles are loaded: a missing file is never read."""
+    with pytest.raises(ValueError, match=r"ends in '\.gz'"):
+        PycytominerCLI().aggregate(
+            profiles=str(tmp_path / "missing.csv"),
+            strata="Metadata_Plate",
+            output_file=str(tmp_path / "out.csv.gz"),
+            compression_options=None,
+        )
+
+
 def test_cli_annotate(tmp_path: pathlib.Path) -> None:
     """Ensure CLI annotate merges platemap metadata and writes output."""
     _, profiles_path = _write_profiles(tmp_path)
