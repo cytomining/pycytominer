@@ -126,6 +126,10 @@ def _pair_by_pair_excluded(df: pd.DataFrame, threshold: float, method: str) -> s
         "missing_values",
         "constant",
         "ties",
+        # This case fails on pandas 3: get_pairwise_correlation now handles
+        # duplicate names, so the test passes and the strict xfail reports
+        # XPASS(strict) as a failure. CI pins pandas 2 (uv.lock), where the
+        # marker has no effect.
         pytest.param(
             "duplicate_name",
             marks=pytest.mark.xfail(
