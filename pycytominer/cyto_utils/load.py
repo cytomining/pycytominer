@@ -114,7 +114,7 @@ def resolve_parquet_path(
     -------
     pathlib.Path or None
         Resolved parquet file or dataset directory. A file is parquet when its
-        suffix is ".parquet" or it starts with the parquet magic bytes "PAR1".
+        suffix is ".parquet" or it starts and ends with the parquet magic bytes "PAR1".
         Returns None when the path does not point to a parquet-backed source. This helper also resolves
         Iceberg-style table directories whose parquet data lives under a
         ``data/`` child directory, such as CytoTable warehouse tables.
@@ -129,11 +129,14 @@ def resolve_parquet_path(
     if path.is_file():
         if path.suffix.lower() == ".parquet":
             return path
-        # If the does not have a .parquet suffix, check if
-        # the file starts with the parquet magic bytes "PAR1"
-        with path.open("rb") as file:
-            if file.read(4) == b"PAR1":
-                return path
+        # If the file does not have a .parquet suffix, check for the parquet
+        # magic bytes "PAR1". A parquet file starts and ends with them. 
+        if path.stat().st_size >= 12:
+            with path.open("rb") as file:
+                head = file.read(4)
+                file.seek(-4, 2)  # 2 = from the end of the file
+                if head == file.read(4) == b"PAR1":
+                    return path
 
     # check if provided path is a parquet dataset directory
     if is_path_a_parquet_dataset_dir(path):

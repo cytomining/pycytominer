@@ -341,6 +341,19 @@ def test_resolve_parquet_path_missing_file(tmp_path):
     assert resolve_parquet_path(tmp_path / "missing.parquet") is None
 
 
+def test_resolve_parquet_path_detects_parquet_by_content(tmp_path):
+    """Parquet without a .parquet suffix is found; CSV starting with PAR1 is not."""
+    df = pd.DataFrame({"Metadata_Plate": ["a"], "Cells_Area": [1.0]})
+    parquet_file = tmp_path / "profiles.txt"
+    df.to_parquet(parquet_file)
+    assert resolve_parquet_path(parquet_file) == parquet_file.resolve()
+
+    csv_file = tmp_path / "profiles.csv"
+    csv_file.write_text("PAR1,Cells_Area\n1,2\n3,4\n")
+    assert resolve_parquet_path(csv_file) is None
+    assert load_profiles(csv_file).columns.tolist() == ["PAR1", "Cells_Area"]
+
+
 def test_load_cytotable_profiles():
     expected_profiles = pd.read_parquet(
         resolve_parquet_path(example_iceberg_profiles_table), engine="pyarrow"
