@@ -178,10 +178,10 @@ def check_gz_compression(
     if pathlib.Path(output_filename).suffix.lower() != ".gz":
         return
 
-    # set method to value of compression_options["method"] if compression_options 
+    # set method to value of compression_options["method"] if compression_options
     # is a dict, else set method to compression_options
     method = (
-        compression_options.get("method") 
+        compression_options.get("method")
         if isinstance(compression_options, dict)
         else compression_options
     )

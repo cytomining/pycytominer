@@ -98,7 +98,7 @@ class PycytominerCLI:
         # check for correct compression options if output_file is provided
         if output_file is not None:
             check_gz_compression(output_file, output_type, compression_options)
-        
+
         profiles_df = load_profiles(profiles)
 
         # Process CLI inputs into the data structures Pycytominer expects

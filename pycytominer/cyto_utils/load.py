@@ -125,7 +125,7 @@ def resolve_parquet_path(
     except FileNotFoundError:
         return None
 
-    # Check if provided path is parquet is a file 
+    # Check if provided path is parquet is a file
     if path.is_file():
         if path.suffix.lower() == ".parquet":
             return path
