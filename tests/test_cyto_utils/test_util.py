@@ -3,6 +3,7 @@ import tempfile
 import warnings
 from typing import Any, Optional, Union
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -312,6 +313,64 @@ def test_pairwise_corr_with_inf():
 
     expected_result = -0.8
     _assert_pairwise_corr_helper(data_df, expected_result)
+
+
+@pytest.mark.parametrize("method", ["pearson", "spearman", "kendall"])
+@pytest.mark.parametrize(
+    "case", ["plain", "ties", "missing_values", "constant", "duplicate_name"]
+)
+def test_get_pairwise_correlation_matches_pandas(case: str, method: str):
+    """The matrix must equal `DataFrame.corr`, and the pair table must be its
+    lower triangle (each pair once, no self-pairs) without NaN correlations.
+    """
+    # setting randomy seed
+    rng = np.random.default_rng(0)
+
+    # 3 hidden factors give correlated features, as in CellProfiler data
+    values = rng.normal(size=(30, 3)) @ rng.normal(size=(3, 8))
+    values += 0.5 * rng.normal(size=values.shape)
+    data_df = pd.DataFrame(values, columns=[f"Cells_f{i}" for i in range(8)])
+
+    # check for different cases this allows us to test for different edge
+    # cases, such as ties, missing values, constant features, and duplicate names
+    if case == "ties":
+        data_df = data_df.round(0)
+    elif case == "missing_values":
+        data_df.iloc[::7, ::3] = np.nan
+    elif case == "constant":
+        data_df["Cells_constant"] = 1.0
+    elif case == "duplicate_name":
+        data_df = pd.concat([data_df, data_df[["Cells_f0"]]], axis=1)
+
+    # a constant feature has no correlation: numpy warns and returns NaN
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        cor_df, pair_df = get_pairwise_correlation(data_df, method=method)
+        expected_cor = data_df.corr(method=method).to_numpy()
+
+    # rtol: numpy and pandas sum in a different order, so the last digits differ
+    # this sets the test to pass as long as the values are equal to 10 decimal places
+    np.testing.assert_allclose(cor_df.to_numpy(), expected_cor, rtol=1e-10)
+    assert cor_df.index.equals(data_df.columns)
+    assert cor_df.columns.equals(data_df.columns)
+
+    # reference pair table: one pair at a time, in row-by-row order
+    names = list(data_df.columns)
+    expected_pairs = [
+        (names[row], names[col], expected_cor[row, col])
+        for row in range(len(names))
+        for col in range(row)
+        if not np.isnan(expected_cor[row, col])
+    ]
+
+    # checking for the pair table to be correct, with the right columns, index, and values
+    assert pair_df.columns.tolist() == ["pair_a", "pair_b", "correlation"]
+    assert pair_df.index.equals(pd.RangeIndex(len(expected_pairs)))
+    assert pair_df["pair_a"].tolist() == [pair[0] for pair in expected_pairs]
+    assert pair_df["pair_b"].tolist() == [pair[1] for pair in expected_pairs]
+    np.testing.assert_allclose(
+        pair_df["correlation"], [pair[2] for pair in expected_pairs], rtol=1e-10
+    )
 
 
 def test_pairwise_corr_with_inf_and_nan():
