@@ -43,7 +43,7 @@ CSV and TSV files are supported across Linux, macOS, and Windows.
 
 ### Feature Selection
 
-- [X] Faster correlation computation ([#633](https://github.com/cytomining/pycytominer/issues/633))
+- [x] Faster correlation computation ([#633](https://github.com/cytomining/pycytominer/issues/633))
 - [x] Numerical variance filtering ([#656](https://github.com/cytomining/pycytominer/issues/656))
 - [x] Rename variance thresholding for clarity ([#634](https://github.com/cytomining/pycytominer/issues/634))
 
