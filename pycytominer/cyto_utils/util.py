@@ -414,10 +414,12 @@ def get_pairwise_correlation(
         # Spearman is Pearson on ranks. Ties get their average rank, as in pandas.
         values = profiles.rank() if corrected_method == "spearman" else profiles
 
-        # create correlation matrix using numpy corrcoef
-        data_cor_df = pd.DataFrame(
-            np.corrcoef(values.transpose()), index=pop_names, columns=pop_names
-        )
+        # create correlation matrix using numpy corrcoef. A constant feature
+        # divides by zero: keep the NaN result (as pandas does) without a warning.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            data_cor_df = pd.DataFrame(
+                np.corrcoef(values.transpose()), index=pop_names, columns=pop_names
+            )
     else:
         # Use pandas for NaN/Inf matrices or Kendall
         data_cor_df = profiles.corr(method=corrected_method)

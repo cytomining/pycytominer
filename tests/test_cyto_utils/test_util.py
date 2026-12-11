@@ -342,11 +342,11 @@ def test_get_pairwise_correlation_matches_pandas(case: str, method: str):
     elif case == "duplicate_name":
         data_df = pd.concat([data_df, data_df[["Cells_f0"]]], axis=1)
 
-    # a constant feature has no correlation: numpy warns and returns NaN
+    # a constant feature has no correlation: NaN, and no warning for the caller
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
+        warnings.simplefilter("error", RuntimeWarning)
         cor_df, pair_df = get_pairwise_correlation(data_df, method=method)
-        expected_cor = data_df.corr(method=method).to_numpy()
+    expected_cor = data_df.corr(method=method).to_numpy()
 
     # rtol: numpy and pandas sum in a different order, so the last digits differ
     # this sets the test to pass as long as the values are equal to 10 decimal places
