@@ -33,13 +33,13 @@ def feature_select(
     output_file: Optional[str] = None,
     output_type: Optional[
         Literal["csv", "parquet", "anndata_h5ad", "anndata_zarr"]
-    ] = "csv",
+    ] = None,
     na_cutoff: float = 0.05,
     corr_threshold: float = 0.9,
     corr_method: str = "pearson",
     freq_cut: float = 0.05,
     unique_cut: float = 0.01,
-    compression_options: Optional[Union[str, dict[str, Any]]] = None,
+    compression_options: Optional[Union[str, dict[str, Any]]] = "infer",
     float_format: Optional[str] = None,
     blocklist: Optional[Union[str, list[str], Blocklist]] = None,
     blocklist_name: Optional[Union[str, list[str]]] = None,
@@ -76,7 +76,8 @@ def feature_select(
         suffixed with "_normalized_variable_selected.csv".
     output_type : str, optional
         If provided, will write feature selected profiles as a specified file type (either CSV or parquet).
-        If not specified and output_file is provided, then the file will be outputed as CSV as default.
+        If not specified, it is inferred from the output_file suffix: ".csv",
+        ".tsv" or ".gz" give CSV, ".h5ad" or ".zarr" give AnnData, otherwise parquet.
     na_cutoff : float, default 0.05
         Proportion of missing values in a column to tolerate before removing.
     corr_threshold : float, default 0.9
@@ -92,9 +93,11 @@ def feature_select(
         Ratio (num unique features / num samples). Must range between 0 and 1.
         Remove features less than unique cut. A low unique_cut will remove features
         that have very few different measurements compared to the number of samples.
-    compression_options : str or dict, optional
+    compression_options : str or dict, default "infer"
         Contains compression options as input to
         pd.DataFrame.to_csv(compression=compression_options). pandas version >= 1.2.
+        "infer" gzip-compresses CSV output whose name ends in ".gz". None turns
+        compression off and raises a ValueError for such a name.
     float_format : str, optional
         Decimal precision to use in writing output file as input to
         pd.DataFrame.to_csv(float_format=float_format). For example, use "%.3g" for 3

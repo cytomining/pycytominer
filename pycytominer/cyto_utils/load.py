@@ -113,8 +113,9 @@ def resolve_parquet_path(
     Returns
     -------
     pathlib.Path or None
-        Resolved parquet file or dataset directory. Returns None when the path
-        does not point to a parquet-backed source. This helper also resolves
+        Resolved parquet file or dataset directory. A file is parquet when its
+        suffix is ".parquet" or it starts and ends with the parquet magic bytes "PAR1".
+        Returns None when the path does not point to a parquet-backed source. This helper also resolves
         Iceberg-style table directories whose parquet data lives under a
         ``data/`` child directory, such as CytoTable warehouse tables.
     """
@@ -124,9 +125,20 @@ def resolve_parquet_path(
     except FileNotFoundError:
         return None
 
-    if path.is_file() and path.suffix.lower() == ".parquet":
-        return path
+    # Check if provided path is parquet is a file
+    if path.is_file():
+        if path.suffix.lower() == ".parquet":
+            return path
+        # If the file does not have a .parquet suffix, check for the parquet
+        # magic bytes "PAR1". A parquet file starts and ends with them.
+        if path.stat().st_size >= 12:
+            with path.open("rb") as file:
+                head = file.read(4)
+                file.seek(-4, 2)  # 2 = from the end of the file
+                if head == file.read(4) == b"PAR1":
+                    return path
 
+    # check if provided path is a parquet dataset directory
     if is_path_a_parquet_dataset_dir(path):
         return path
 
@@ -385,7 +397,7 @@ def load_profiles(
         or (
             # otherwise check for anndata file paths
             isinstance(profiles, (str, pathlib.Path, pathlib.PurePath))
-            and pathlib.Path(profiles).suffix in [".zarr", ".zip", ".h5ad"]
+            and pathlib.Path(profiles).suffix.lower() in [".zarr", ".zip", ".h5ad"]
         )
     ):
         # attempt an import of anndata and raise an error if not installed

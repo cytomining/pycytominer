@@ -198,15 +198,16 @@ Before using the CLI, keep in mind the following conventions:
   strings.
 - The CLI executes one Pycytominer function per command and writes results to
   disk. For full pipeline orchestration, chain commands in your workflow manager.
-- Output format is controlled by `--output_type` (for example `parquet`); this is
-  not inferred from the filename extension.
+- Output format is inferred from the `--output_file` extension (`.csv`, `.tsv`
+  or `.gz` give CSV, `.h5ad` or `.zarr` give AnnData; anything else is written
+  as parquet). CSV output is gzip-compressed when the name ends in `.gz`. Use `--output_type` to override the
+  format.
 
 ```bash
-# Aggregate profiles (note the parquet output type)
+# Aggregate profiles (the .parquet extension selects Parquet output)
 pycytominer aggregate \
   --profiles path/to/profiles.csv.gz \
   --output_file path/to/profiles_aggregated.parquet \
-  --output_type parquet \
   --strata Metadata_Plate,Metadata_Well \
   --features Cells_AreaShape_Area,Cytoplasm_AreaShape_Area
 
@@ -214,7 +215,6 @@ pycytominer aggregate \
 pycytominer annotate \
   --profiles path/to/profiles_aggregated.parquet \
   --platemap path/to/platemap.csv \
-  --output_type parquet \
   --output_file path/to/profiles_augmented.parquet \
   --join_on Metadata_well_position,Metadata_Well
 
@@ -222,7 +222,6 @@ pycytominer annotate \
 pycytominer normalize \
   --profiles path/to/profiles_augmented.csv.gz \
   --output_file path/to/profiles_normalized.parquet \
-  --output_type parquet \
   --features Cells_AreaShape_Area,Cytoplasm_AreaShape_Area \
   --meta_features Metadata_Plate,Metadata_Well \
   --samples "Metadata_treatment == 'control'" \
@@ -232,7 +231,6 @@ pycytominer normalize \
 pycytominer feature_select \
   --profiles path/to/profiles_normalized.parquet \
   --output_file path/to/profiles_feature_selected.parquet \
-  --output_type parquet \
   --features Cells_AreaShape_Area,Cytoplasm_AreaShape_Area \
   --operation variance_threshold,correlation_threshold
 
@@ -240,7 +238,6 @@ pycytominer feature_select \
 pycytominer consensus \
   --profiles path/to/profiles_feature_selected.csv.gz \
   --output_file path/to/profiles_consensus.parquet \
-  --output_type parquet \
   --replicate_columns Metadata_Plate,Metadata_Well \
   --features Cells_AreaShape_Area,Cytoplasm_AreaShape_Area \
   --operation median
