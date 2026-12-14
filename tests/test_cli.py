@@ -62,6 +62,17 @@ def test_cli_aggregate(tmp_path: pathlib.Path) -> None:
     )
 
 
+def test_cli_aggregate_gz_without_compression_raises(tmp_path: pathlib.Path) -> None:
+    """The error comes before the profiles are loaded: a missing file is never read."""
+    with pytest.raises(ValueError, match=r"ends in '\.gz'"):
+        PycytominerCLI().aggregate(
+            profiles=str(tmp_path / "missing.csv"),
+            strata="Metadata_Plate",
+            output_file=str(tmp_path / "out.csv.gz"),
+            compression_options=None,
+        )
+
+
 def test_cli_annotate(tmp_path: pathlib.Path) -> None:
     """Ensure CLI annotate merges platemap metadata and writes output."""
     _, profiles_path = _write_profiles(tmp_path)
@@ -499,3 +510,34 @@ def test_cli_feature_select_blocklist_explicit(tmp_path: pathlib.Path) -> None:
     assert "Feature_1" not in result.columns
     assert "Feature_3" not in result.columns
     assert "Feature_2" in result.columns
+
+
+@pytest.mark.parametrize(
+    "parameterized_cli_command,kwargs",
+    [
+        ("aggregate", {"features": "Feature_1"}),
+        ("annotate", {"join_on": "Metadata_well_position,Metadata_Well"}),
+        ("normalize", {"features": "Feature_1"}),
+        ("feature_select", {"features": "Feature_1"}),
+        ("consensus", {"features": "Feature_1"}),
+    ],
+)
+def test_cli_infers_output_type_from_filename(
+    tmp_path: pathlib.Path, parameterized_cli_command: str, kwargs: dict
+) -> None:
+    """Without --output_type, a .parquet output file is written as Parquet."""
+    _, profiles_path = _write_profiles(tmp_path)
+    if parameterized_cli_command == "annotate":
+        platemap_path = tmp_path / "platemap.csv"
+        pd.DataFrame({
+            "well_position": ["A01", "A02"],
+            "Treatment": ["control", "drug"],
+        }).to_csv(platemap_path, index=False)
+        kwargs = {**kwargs, "platemap": str(platemap_path)}
+    output_path = tmp_path / "out.parquet"
+
+    getattr(PycytominerCLI(), parameterized_cli_command)(
+        profiles=str(profiles_path), output_file=str(output_path), **kwargs
+    )
+
+    assert output_path.read_bytes()[:4] == b"PAR1"

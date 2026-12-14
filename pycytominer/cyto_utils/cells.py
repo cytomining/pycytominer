@@ -26,6 +26,7 @@ from pycytominer.cyto_utils import (
     output,
     provide_linking_cols_feature_name_update,
 )
+from pycytominer.cyto_utils.output import check_gz_compression
 
 default_compartments = get_default_compartments()
 default_linking_cols = get_default_linking_cols()
@@ -829,7 +830,7 @@ class SingleCells:
         self,
         compute_subsample: bool = False,
         sc_output_file: Optional[str] = None,
-        compression_options: Optional[str] = None,
+        compression_options: Optional[Union[str, dict]] = "infer",
         float_format: Optional[str] = None,
         single_cell_normalize: bool = False,
         normalize_args: Optional[dict] = None,
@@ -846,6 +847,7 @@ class SingleCells:
             The name of a file to output.
         compression_options : str, optional
             Compression arguments as input to pandas.to_csv() with pandas version >= 1.2.
+            None turns compression off and raises a ValueError for a ".gz" filename.
         float_format : str, optional
             Decimal precision to use in writing output file.
         single_cell_normalize : bool, default False
@@ -861,6 +863,12 @@ class SingleCells:
             if output_file=None returns a Pandas dataframe
             else will write to file and return the filepath of the file
         """
+
+        # fail before the compute, not after it
+        if sc_output_file is not None:
+            check_gz_compression(
+                sc_output_file, kwargs.get("output_type"), compression_options
+            )
 
         # Load the single cell dataframe by merging on the specific linking columns
         left_compartment_loaded = False
@@ -990,7 +998,7 @@ class SingleCells:
         self,
         compute_subsample: bool = False,
         output_file: Optional[str] = None,
-        compression_options: Optional[str] = None,
+        compression_options: Optional[Union[str, dict]] = "infer",
         float_format: Optional[str] = None,
         n_aggregation_memory_strata: int = 1,
         **kwargs,
@@ -1006,6 +1014,7 @@ class SingleCells:
             The name of a file to output. We recommended that, if provided, the output file be suffixed with "_augmented".
         compression_options : str, optional
             Compression arguments as input to pandas.to_csv() with pandas version >= 1.2.
+            None turns compression off and raises a ValueError for a ".gz" filename.
         float_format : str, optional
             Decimal precision to use in writing output file.
         n_aggregation_memory_strata : int, default 1
@@ -1021,6 +1030,12 @@ class SingleCells:
 
         if output_file is not None:
             self.set_output_file(output_file)
+
+        # fail before the compute, not after it
+        if self.output_file is not None:
+            check_gz_compression(
+                self.output_file, kwargs.get("output_type"), compression_options
+            )
 
         for compartment_idx, compartment in enumerate(self.compartments):
             if compartment_idx == 0:

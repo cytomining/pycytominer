@@ -15,7 +15,7 @@ from pycytominer.cyto_utils.features import (  # type: ignore[no-redef]
     infer_cp_features,
 )
 from pycytominer.cyto_utils.load import load_npz_features, load_npz_locations
-from pycytominer.cyto_utils.output import output
+from pycytominer.cyto_utils.output import check_gz_compression, output
 
 
 class DeepProfilerData:
@@ -469,7 +469,7 @@ class SingleCellDeepProfiler:
         samples: str = "all",
         method: str = "standardize",
         output_file: Optional[str] = None,
-        compression_options: Optional[str] = None,
+        compression_options: Optional[str] = "infer",
         float_format: Optional[str] = None,
         mad_robustize_epsilon: float = 1e-18,
         spherize_center: bool = True,
@@ -489,6 +489,10 @@ class SingleCellDeepProfiler:
             dataframe with all metadata and the feature space.
             This is the input to any further pycytominer or pycytominer-eval processing
         """
+        # fail before the compute, not after it
+        if output_file is not None:
+            check_gz_compression(output_file, None, compression_options)
+
         print("getting single cells")
         # setup single_cells attribute
         if not hasattr(self, "single_cells"):

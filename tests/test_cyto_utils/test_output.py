@@ -7,7 +7,9 @@ import time
 import pandas as pd
 import pytest
 
+from pycytominer import aggregate, annotate, consensus, feature_select, normalize
 from pycytominer.cyto_utils.anndata_utils import is_anndata
+from pycytominer.cyto_utils.load import load_profiles
 from pycytominer.cyto_utils.output import (
     check_compression_method,
     output,
@@ -164,6 +166,7 @@ def test_output_exception():
         output(
             df=DATA_DF,
             output_filename=output_filename,
+            output_type="csv",
             compression_options="not an option",
         )
 
@@ -245,3 +248,176 @@ def test_output_no_timestamp():
         compression_options=TEST_COMPRESSION_OPTIONS,
     )
     assert buffer_output != buffer.getvalue()
+
+
+def _written_format(path: pathlib.Path) -> str:
+    """Identify the on-disk format from the file contents, not the filename."""
+    # checking for anndata format first, since anndata files can have a .parquet suffix
+    if anndata_format := is_anndata(path):
+        return f"anndata_{anndata_format}"
+
+    # return if the file is parquet or csv based on the first 4 bytes of the file
+    return "parquet" if path.read_bytes()[:4] == b"PAR1" else "csv"
+
+
+@pytest.mark.parametrize(
+    "filename,expected_format",
+    [
+        ("profiles.csv", "csv"),
+        ("profiles.csv.gz", "csv"),
+        ("profiles.tsv", "csv"),
+        ("profiles.CSV.GZ", "csv"),
+        ("profiles", "parquet"),
+        ("profiles.txt", "parquet"),
+        ("profiles.parquet", "parquet"),
+        ("plate.1.PARQUET", "parquet"),
+        ("profiles.h5ad", "anndata_h5ad"),
+        ("profiles.zarr", "anndata_zarr"),
+    ],
+)
+def test_output_infers_type_from_filename(
+    tmp_path: pathlib.Path, filename: str, expected_format: str
+):
+    """Tests for the output function inferring the output type from the filename."""
+    result = output(df=DATA_DF, output_filename=tmp_path / filename)
+
+    assert _written_format(pathlib.Path(result)) == expected_format
+
+
+def test_output_explicit_type_overrides_filename(tmp_path: pathlib.Path):
+    result = output(
+        df=DATA_DF,
+        output_filename=tmp_path / "profiles.parquet",
+        output_type="csv",
+        compression_options=None,
+    )
+
+    pd.testing.assert_frame_equal(pd.read_csv(result), DATA_DF)
+
+
+@pytest.mark.parametrize(
+    "parameterized_pycytominer_function,kwargs",
+    [
+        (
+            aggregate,
+            {"strata": ["Metadata_Well"], "features": ["Cells_AreaShape_Area"]},
+        ),
+        (
+            annotate,
+            {
+                "platemap": pd.DataFrame({"Metadata_well_position": ["A01", "A02"]}),
+                "join_on": ["Metadata_well_position", "Metadata_Well"],
+            },
+        ),
+        (normalize, {"features": ["Cells_AreaShape_Area"]}),
+        (
+            feature_select,
+            {"operation": "variance_threshold", "features": ["Cells_AreaShape_Area"]},
+        ),
+        (
+            consensus,
+            {
+                "replicate_columns": ["Metadata_Well"],
+                "features": ["Cells_AreaShape_Area"],
+            },
+        ),
+    ],
+)
+def test_core_functions_infer_type_from_filename(
+    tmp_path: pathlib.Path, parameterized_pycytominer_function, kwargs: dict
+):
+    """The core functions must not override inference with a "csv" default."""
+    profiles = pd.DataFrame({
+        "Metadata_Plate": ["P1"] * 4,
+        "Metadata_Well": ["A01", "A01", "A02", "A02"],
+        "Cells_AreaShape_Area": [1.0, 2.0, 3.0, 5.0],
+    })
+
+    result = parameterized_pycytominer_function(
+        profiles=profiles, output_file=tmp_path / "profiles.parquet", **kwargs
+    )
+
+    assert _written_format(pathlib.Path(result)) == "parquet"
+
+
+@pytest.mark.parametrize("writer", ["output", "aggregate"])
+@pytest.mark.parametrize(
+    "filename,gzipped",
+    [("profiles.csv", False), ("profiles.csv.gz", True), ("profiles.CSV.GZ", True)],
+)
+def test_csv_compression_follows_filename(
+    tmp_path: pathlib.Path, writer: str, filename: str, gzipped: bool
+):
+    """Only a .gz filename is gzipped, and either file loads back."""
+    path = tmp_path / filename
+    if writer == "output":
+        output(df=DATA_DF, output_filename=path)
+    else:
+        aggregate(
+            profiles=DATA_DF,
+            strata=["Metadata_plate"],
+            features=["x"],
+            output_file=path,
+        )
+
+    assert (path.read_bytes()[:2] == b"\x1f\x8b") == gzipped
+    assert "Metadata_plate" in load_profiles(path).columns
+
+
+@pytest.mark.parametrize("target", ["file", "buffer"])
+def test_output_gzip_without_gz_filename(tmp_path: pathlib.Path, target: str):
+    """An explicit request still compresses; a nameless buffer keeps gzip default."""
+    if target == "file":
+        path = tmp_path / "profiles.csv"
+        output(df=DATA_DF, output_filename=path, compression_options="gzip")
+        written = path.read_bytes()
+    else:
+        buffer = io.BytesIO()
+        output(df=DATA_DF, output_filename=buffer)
+        written = buffer.getvalue()
+
+    assert written[:2] == b"\x1f\x8b"
+
+
+@pytest.mark.parametrize("compression", [None, {"method": None}])
+def test_output_gz_filename_without_compression_raises(
+    tmp_path: pathlib.Path, compression
+):
+    """A ".gz" name with compression off could not be read back, so it raises."""
+
+    # The error comes before any compute: a missing input file is never read
+    path = tmp_path / "profiles.csv.gz"
+    with pytest.raises(ValueError, match=r"ends in '\.gz'"):
+        output(df=DATA_DF, output_filename=path, compression_options=compression)
+    assert not path.exists()
+
+    # the error comes before any compute: a missing input file is never read
+    with pytest.raises(ValueError, match=r"ends in '\.gz'"):
+        aggregate(
+            profiles=str(tmp_path / "missing.csv"),
+            strata=["Metadata_plate"],
+            features=["x"],
+            output_file=path,
+            compression_options=compression,
+        )
+
+
+@pytest.mark.parametrize("filename", ["profiles", "profiles.txt"])
+def test_inferred_parquet_output_round_trips(tmp_path: pathlib.Path, filename: str):
+    """Parquet written to an unrecognized name can be read back by the next step."""
+
+    # set aggregate to write parquet to a file with an unrecognized extension
+    path = aggregate(
+        profiles=DATA_DF,
+        strata=["Metadata_plate"],
+        features=["x"],
+        output_file=tmp_path / filename,
+    )
+
+    # check that the file was written as parquet and can be read back
+    assert pathlib.Path(path).exists()
+    assert _written_format(pathlib.Path(path)) == "parquet"
+    assert "Metadata_plate" in load_profiles(path).columns
+
+    # check if normalize can read the generated parquet file
+    normalize(profiles=path, features=["x"], meta_features=["Metadata_plate"])

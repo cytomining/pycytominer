@@ -13,7 +13,7 @@ import pandas as pd
 
 from pycytominer.cyto_utils.deprecation import deprecate_renamed_parameter
 from pycytominer.cyto_utils.features import convert_compartment_format_to_list
-from pycytominer.cyto_utils.output import output
+from pycytominer.cyto_utils.output import check_gz_compression, output
 
 default_metadata_file = os.path.join(
     os.path.dirname(__file__), "..", "data", "metadata_feature_dictionary.txt"
@@ -204,8 +204,14 @@ def write_to_file_if_user_specifies_output_details(
         # extract output-related arguments
         output_file = bound_arguments.arguments.pop("output_file", None)
         output_type = bound_arguments.arguments.pop("output_type", None)
-        compression_options = bound_arguments.arguments.pop("compression_options", None)
+        compression_options = bound_arguments.arguments.pop(
+            "compression_options", "infer"
+        )
         float_format = bound_arguments.arguments.pop("float_format", None)
+
+        # fail before the compute, not after it
+        if output_file is not None:
+            check_gz_compression(output_file, output_type, compression_options)
 
         # call the original function with the remaining arguments
         result = func(**bound_arguments.arguments)
