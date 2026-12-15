@@ -389,30 +389,26 @@ def extract_image_features(
 
 
 def _pearson_with_missing_values(values: np.ndarray) -> np.ndarray:
-    """Compute the Pearson correlation matrix of morphological features that
-    have missing values.
+    """Compute the Pearson correlation of each pair of morphological features.
 
-    Each pair of features is correlated over only the profiles where both
-    features have a value, so a missing value removes one profile from the
-    pairs of that feature, not from the whole matrix. All pairs are computed at
-    once with matrix products, summing the profiles in blocks of
-    ``_CORRELATION_BLOCK_ROWS`` to limit memory.
+    Each pair uses only the profiles where both features have a value. Matrix
+    products compute all pairs at once, over blocks of
+    ``_CORRELATION_BLOCK_ROWS`` profiles to limit memory.
 
     Parameters
     ----------
     values : np.ndarray
-        Rows are profiles (single cells or wells) and columns are morphological
-        features, with NaN for missing values. Metadata columns must already be
-        removed. (modz passes the table transposed: there the columns are
-        replicate profiles.)
+        Profiles (rows) by morphological features (columns), with NaN for a
+        missing value. Remove metadata columns first. modz passes the transpose,
+        so its columns are replicate profiles.
 
     Returns
     -------
     np.ndarray
-        Symmetric features x features correlation matrix. An entry is NaN when
-        the two features share fewer than two profiles, or when one of them has
-        the same value in all the profiles they share. The values equal those of
-        ``DataFrame.corr(method="pearson")``.
+        Symmetric features x features matrix, equal to
+        ``DataFrame.corr(method="pearson")``. An entry is NaN when the two
+        features share fewer than two profiles, or when one feature is constant
+        over the shared profiles.
     """
     # Centering each feature keeps the sums small, and so the rounding errors.
     # A feature with the same value in every profile has that value as its
@@ -426,15 +422,26 @@ def _pearson_with_missing_values(values: np.ndarray) -> np.ndarray:
     n_features = values.shape[1]
     n, sum_x, sum_xx, sum_xy = (np.zeros((n_features, n_features)) for _ in range(4))
     for start in range(0, len(values), _CORRELATION_BLOCK_ROWS):
+
+        # grab a block of profiles to limit memory usage. The block is centered,
+        # so that the sums are small and so the rounding errors.
         block = values[start : start + _CORRELATION_BLOCK_ROWS]
+
+        # compute the sums over the profiles where both features have a value.
+        # A missing value adds 0 to the sums, and is not counted in n.
         present = ~np.isnan(block)
         x = np.where(present, block - center, 0.0)  # a missing value adds 0
+
+        # convert present to float so that the matrix products below are float, not bool.
         present = present.astype(float)
+
+        # compute the sums over the profiles where both features have a value.
         n += present.T @ present  # number of profiles shared by features i and j
         sum_x += x.T @ present  # sum of feature i
         sum_xx += (x * x).T @ present  # sum of squares of feature i
         sum_xy += x.T @ x  # sum of products of features i and j
 
+    # Compute the correlation matrix from the sums.
     with np.errstate(divide="ignore", invalid="ignore"):
         covariance = sum_xy - sum_x * sum_x.T / n
         variance = sum_xx - sum_x**2 / n
