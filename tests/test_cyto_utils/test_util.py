@@ -317,7 +317,19 @@ def test_pairwise_corr_with_inf():
 
 @pytest.mark.parametrize("method", ["pearson", "spearman", "kendall"])
 @pytest.mark.parametrize(
-    "case", ["plain", "ties", "missing_values", "constant", "duplicate_name"]
+    "case",
+    [
+        "plain",
+        "ties",
+        "missing_values",
+        "constant",
+        "duplicate_name",
+        "missing_constant",
+        "missing_constant_where_other_present",
+        "missing_one_shared_row",
+        "missing_all",
+        "missing_large_values",
+    ],
 )
 def test_get_pairwise_correlation_matches_pandas(case: str, method: str):
     """The matrix must equal `DataFrame.corr`, and the pair table must be its
@@ -342,11 +354,36 @@ def test_get_pairwise_correlation_matches_pandas(case: str, method: str):
     elif case == "duplicate_name":
         data_df = pd.concat([data_df, data_df[["Cells_f0"]]], axis=1)
 
+    # cases with missing values: pandas correlates each pair of features over
+    # the profiles (rows) where both features have a value
+    if case.startswith("missing_") and case != "missing_values":
+        data_df.iloc[::7, ::3] = np.nan
+    if case == "missing_constant":
+        # 0.1 has no exact binary form, so a mean of it is not exactly 0.1
+        data_df["Cells_constant"] = 0.1
+        data_df.loc[::5, "Cells_constant"] = np.nan
+    elif case == "missing_constant_where_other_present":
+        # Cells_f1 varies only in the profiles where Cells_f0 is missing
+        data_df.loc[data_df["Cells_f0"].notna(), "Cells_f1"] = 0.3
+    elif case == "missing_one_shared_row":
+        if method == "kendall":
+            pytest.skip("pandas Kendall gives a SciPy warning for a 1-row pair")
+        data_df.loc[15:, "Cells_f1"] = np.nan  # Cells_f1 in profiles 0 to 14
+        data_df.loc[:13, "Cells_f2"] = np.nan  # Cells_f2 in profiles 14 to 29
+    elif case == "missing_all":
+        data_df["Cells_empty"] = np.nan
+    elif case == "missing_large_values":
+        # large values with a small spread, such as an area in pixels
+        data_df += 1e6
+
     # a constant feature has no correlation: NaN, and no warning for the caller
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
         cor_df, pair_df = get_pairwise_correlation(data_df, method=method)
-    expected_cor = data_df.corr(method=method).to_numpy()
+    # pandas loses about 1e-11 on large values. Shifting them back gives the same
+    # correlation, and it is exact in floating point, so it is the reference.
+    reference_df = data_df - 1e6 if case == "missing_large_values" else data_df
+    expected_cor = reference_df.corr(method=method).to_numpy()
 
     # rtol: numpy and pandas sum in a different order, so the last digits differ
     # this sets the test to pass as long as the values are equal to 10 decimal places
@@ -371,6 +408,25 @@ def test_get_pairwise_correlation_matches_pandas(case: str, method: str):
     np.testing.assert_allclose(
         pair_df["correlation"], [pair[2] for pair in expected_pairs], rtol=1e-10
     )
+
+
+def test_get_pairwise_correlation_missing_values_in_row_blocks(monkeypatch):
+    """With missing values, the profiles (rows) are summed in blocks so that
+    single-cell profiles fit in memory. The block size must not change the result.
+    """
+    rng = np.random.default_rng(0)
+    values = rng.normal(size=(50, 3)) @ rng.normal(size=(3, 6))
+    values[rng.random(values.shape) < 0.1] = np.nan
+    data_df = pd.DataFrame(values, columns=[f"Cells_f{i}" for i in range(6)])
+
+    # 50 profiles in blocks of 7: 7 full blocks and 1 block of 1 profile
+    monkeypatch.setattr(
+        "pycytominer.cyto_utils.util._CORRELATION_BLOCK_ROWS", 7, raising=True
+    )
+    cor_df, _ = get_pairwise_correlation(data_df, method="pearson")
+
+    # rtol: the blocks are summed in a different order than pandas sums
+    np.testing.assert_allclose(cor_df.to_numpy(), data_df.corr().to_numpy(), rtol=1e-10)
 
 
 def test_pairwise_corr_with_inf_and_nan():
