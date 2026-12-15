@@ -422,7 +422,6 @@ def _pearson_with_missing_values(values: np.ndarray) -> np.ndarray:
     n_features = values.shape[1]
     n, sum_x, sum_xx, sum_xy = (np.zeros((n_features, n_features)) for _ in range(4))
     for start in range(0, len(values), _CORRELATION_BLOCK_ROWS):
-
         # grab a block of profiles to limit memory usage. The block is centered,
         # so that the sums are small and so the rounding errors.
         block = values[start : start + _CORRELATION_BLOCK_ROWS]
