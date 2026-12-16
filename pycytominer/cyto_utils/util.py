@@ -13,7 +13,7 @@ import pandas as pd
 
 from pycytominer.cyto_utils.deprecation import deprecate_renamed_parameter
 from pycytominer.cyto_utils.features import convert_compartment_format_to_list
-from pycytominer.cyto_utils.output import output
+from pycytominer.cyto_utils.output import check_gz_compression, output
 
 default_metadata_file = os.path.join(
     os.path.dirname(__file__), "..", "data", "metadata_feature_dictionary.txt"
@@ -204,8 +204,14 @@ def write_to_file_if_user_specifies_output_details(
         # extract output-related arguments
         output_file = bound_arguments.arguments.pop("output_file", None)
         output_type = bound_arguments.arguments.pop("output_type", None)
-        compression_options = bound_arguments.arguments.pop("compression_options", None)
+        compression_options = bound_arguments.arguments.pop(
+            "compression_options", "infer"
+        )
         float_format = bound_arguments.arguments.pop("float_format", None)
+
+        # fail before the compute, not after it
+        if output_file is not None:
+            check_gz_compression(output_file, output_type, compression_options)
 
         # call the original function with the remaining arguments
         result = func(**bound_arguments.arguments)
@@ -394,7 +400,10 @@ def get_pairwise_correlation(
     -------
     tuple of (pd.DataFrame, pd.DataFrame)
         A tuple of two DataFrames. The first is a symmetrical correlation matrix.
-        The second is a long format DataFrame of pairwise correlations.
+        The second is a long format DataFrame of pairwise correlations, with the
+        columns "pair_a", "pair_b" and "correlation". It holds each pair of
+        columns once (the lower triangle of the matrix) and leaves out pairs
+        whose correlation is NaN.
     """
 
     # Check that the input method is supported
@@ -402,28 +411,37 @@ def get_pairwise_correlation(
         check_correlation_method(method)
     )
 
-    # Get a symmetrical correlation matrix. Use numpy for non NaN/Inf matrices.
+    # Get a symmetrical correlation matrix. Use numpy for non NaN/Inf matrices:
+    # it is much faster than DataFrame.corr and gives the same values to rounding.
     has_nan = np.any(np.isnan(profiles.values))
     has_inf = np.any(np.isinf(profiles.values))
-    if corrected_method == "pearson" and not (has_nan or has_inf):
+    if corrected_method in ("pearson", "spearman") and not (has_nan or has_inf):
         pop_names = profiles.columns
-        data_cor_df = pd.DataFrame(
-            np.corrcoef(profiles.transpose()), index=pop_names, columns=pop_names
-        )
+        # Spearman is Pearson on ranks. Ties get their average rank, as in pandas.
+        values = profiles.rank() if corrected_method == "spearman" else profiles
+
+        # create correlation matrix using numpy corrcoef. A constant feature
+        # divides by zero: keep the NaN result (as pandas does) without a warning.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            data_cor_df = pd.DataFrame(
+                np.corrcoef(values.transpose()), index=pop_names, columns=pop_names
+            )
     else:
+        # Use pandas for NaN/Inf matrices or Kendall
         data_cor_df = profiles.corr(method=corrected_method)
 
-    # Create a copy of the dataframe to generate upper triangle of zeros
-    data_cor_natri_df = data_cor_df.copy()
-
-    # Replace upper triangle in correlation matrix with NaN
-    data_cor_natri_df = data_cor_natri_df.where(
-        np.tril(np.ones(data_cor_natri_df.shape), k=-1).astype(bool)
+    # Acquire pairwise correlations in a long format from the lower triangle:
+    # each pair once, and no feature paired with itself. A pair without a
+    # correlation (e.g. with a constant feature) is left out.
+    correlation = data_cor_df.to_numpy()
+    row, col = np.nonzero(np.tril(~np.isnan(correlation), k=-1))
+    pairwise_df = pd.DataFrame(
+        {
+            "pair_a": data_cor_df.index[row],
+            "pair_b": data_cor_df.columns[col],
+            "correlation": correlation[row, col],
+        },
+        copy=False,  # the columns are new arrays: a copy only doubles the memory
     )
-
-    # Acquire pairwise correlations in a long format
-    # Note that we are using the NaN upper triangle DataFrame
-    pairwise_df = data_cor_natri_df.stack().reset_index()
-    pairwise_df.columns = pd.Index(["pair_a", "pair_b", "correlation"])
 
     return data_cor_df, pairwise_df

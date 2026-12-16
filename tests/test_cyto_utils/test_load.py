@@ -17,6 +17,7 @@ from pycytominer.cyto_utils import (
     load_npz_locations,
     load_platemap,
     load_profiles,
+    output,
 )
 from pycytominer.cyto_utils.load import (
     infer_delim,
@@ -340,6 +341,19 @@ def test_resolve_parquet_path_missing_file(tmp_path):
     assert resolve_parquet_path(tmp_path / "missing.parquet") is None
 
 
+def test_resolve_parquet_path_detects_parquet_by_content(tmp_path):
+    """Parquet without a .parquet suffix is found; CSV starting with PAR1 is not."""
+    df = pd.DataFrame({"Metadata_Plate": ["a"], "Cells_Area": [1.0]})
+    parquet_file = tmp_path / "profiles.txt"
+    df.to_parquet(parquet_file)
+    assert resolve_parquet_path(parquet_file) == parquet_file.resolve()
+
+    csv_file = tmp_path / "profiles.csv"
+    csv_file.write_text("PAR1,Cells_Area\n1,2\n3,4\n")
+    assert resolve_parquet_path(csv_file) is None
+    assert load_profiles(csv_file).columns.tolist() == ["PAR1", "Cells_Area"]
+
+
 def test_load_cytotable_profiles():
     expected_profiles = pd.read_parquet(
         resolve_parquet_path(example_iceberg_profiles_table), engine="pyarrow"
@@ -537,3 +551,27 @@ def test_load_profiles_file_path_input():
     data_file_not_exist: pathlib.Path = pathlib.Path(tmpdir, "file_not_exist.parquet")
     with pytest.raises(FileNotFoundError, match="didn't find the path"):
         load_profiles(data_file_not_exist)
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "profiles.H5AD",
+        "profiles.ZARR",
+        "profiles.H5aD",
+        "profiles.PARQUET",
+        "profiles.CSV",
+        "profiles.CSV.GZ",
+    ],
+)
+def test_load_profiles_suffix_ignores_case(tmp_path, filename):
+    """output() infers the format from any suffix case, so the loader must too."""
+    profiles = pd.DataFrame({
+        "Metadata_Well": ["A01", "A02"],
+        "Cells_AreaShape_Area": [1.0, 2.0],
+    })
+
+    loaded = load_profiles(output(df=profiles, output_filename=tmp_path / filename))
+
+    assert loaded["Metadata_Well"].tolist() == ["A01", "A02"]
+    assert loaded["Cells_AreaShape_Area"].tolist() == [1.0, 2.0]
