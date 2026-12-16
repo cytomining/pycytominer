@@ -508,9 +508,20 @@ def normalize(
 
     fitted_scaled = fitted_scaler.transform(feature_df)
 
+    # PCA-based spherize outputs principal components, named PC1..PCn. A loaded
+    # transform has no `columns` attribute, so name them from its saved method.
+    if method != "spherize":
+        columns = feature_df.columns
+    elif fitted_transform_file is None:
+        columns = fitted_scaler.columns
+    elif saved_params.get("spherize_method") in ("PCA", "PCA-cor"):
+        columns = pd.Index([f"PC{i}" for i in range(1, fitted_scaled.shape[1] + 1)])
+    else:
+        columns = feature_df.columns
+
     feature_df = pd.DataFrame(
         fitted_scaled,
-        columns=feature_df.columns,
+        columns=columns,
         index=feature_df.index,
     )
 

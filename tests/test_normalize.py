@@ -1666,9 +1666,13 @@ def test_normalize_fitted_transform_file_kwarg_combinations_roundtrip(
     expected = make_scaler().fit(fit_rows[features]).transform(new_df[features])
     expected = np.asarray(expected)
 
-    # Every method keeps the input feature names
+    # PCA-based spherize names its outputs PC1..PCn; every other method keeps
+    # the input feature names
     output_cols = [c for c in applied.columns if not c.startswith("Metadata_")]
-    assert output_cols == features
+    if kwargs.get("spherize_method") in ("PCA", "PCA-cor"):
+        assert output_cols == ["PC1", "PC2", "PC3"]
+    else:
+        assert output_cols == features
 
     # Same columns, in the same order, as a direct fit on the new data
     direct = normalize(profiles=new_df, **common, **kwargs)

@@ -435,18 +435,57 @@ def test_load_skips_version_check_when_not_recorded():
 
 
 @pytest.mark.parametrize("spherize_method", ["PCA", "PCA-cor", "ZCA", "ZCA-cor"])
-def test_spherize_roundtrip_keeps_feature_names(spherize_method):
-    """A loaded spherize transform reproduces transform() and keeps the input
-    feature names, for every spherize method."""
+def test_spherize_roundtrip_matches_transform(spherize_method):
+    """A loaded spherize transform reproduces transform() for every spherize
+    method. PCA-based methods name their outputs PC1..PCn; ZCA-based methods
+    keep the input feature names."""
     scaler = Spherize(center=True, method=spherize_method, epsilon=0.25).fit(data_df)
     expected = scaler.transform(data_df)
-    assert list(expected.columns) == features
+    if spherize_method.startswith("PCA"):
+        assert list(expected.columns) == ["PC1", "PC2", "PC3", "PC4"]
+    else:
+        assert list(expected.columns) == features
 
     output_file = os.path.join(tmpdir, f"spherize_columns_{spherize_method}.onnx")
     save_normalize_transform(scaler, "spherize", output_file, features=features)
     loaded, _, _, _ = load_normalize_transform(output_file)
 
     np.testing.assert_allclose(loaded.transform(data_df), expected, atol=1e-6)
+
+
+@pytest.mark.parametrize("spherize_method", ["PCA", "PCA-cor", "ZCA", "ZCA-cor"])
+def test_normalize_spherize_output_columns_survive_roundtrip(tmp_path, spherize_method):
+    """normalize() gives the same output column names whether it fits spherize
+    or applies a saved spherize transform."""
+    from pycytominer import normalize
+
+    profiles = data_df.copy()
+    profiles.insert(0, "Metadata_id", range(len(profiles)))
+    transform_file = str(tmp_path / "spherize.onnx")
+    common = {
+        "features": features,
+        "meta_features": ["Metadata_id"],
+        "method": "spherize",
+    }
+
+    fitted = normalize(
+        profiles,
+        spherize_method=spherize_method,
+        transform_output_file=transform_file,
+        **common,
+    )
+    applied = normalize(
+        profiles,
+        spherize_method=spherize_method,
+        fitted_transform_file=transform_file,
+        **common,
+    )
+
+    expected_columns = (
+        ["PC1", "PC2", "PC3", "PC4"] if spherize_method.startswith("PCA") else features
+    )
+    assert list(fitted.columns) == ["Metadata_id", *expected_columns]
+    pd.testing.assert_frame_equal(applied, fitted, atol=1e-6)
 
 
 @pytest.fixture
