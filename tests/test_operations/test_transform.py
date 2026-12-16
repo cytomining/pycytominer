@@ -439,3 +439,30 @@ def test_normalize_rankit_raises_when_samples_is_not_all(samples):
             method="inverse_normal",
             inverse_normal_method=DEFAULT_RANKIT_METHOD,
         )
+
+
+@pytest.mark.parametrize(
+    "make_transform",
+    [
+        lambda: RobustMAD(),
+        lambda: Spherize(method="ZCA"),
+        lambda: Spherize(method="PCA-cor", return_numpy=True),
+        lambda: InverseNormalTransform(method="quantile"),
+        lambda: InverseNormalTransform(method="blom"),
+    ],
+)
+def test_transform_rejects_reordered_or_renamed_columns(make_transform):
+    """Transformers fit on a DataFrame record its column order and reject a
+    DataFrame whose columns differ in name or order at transform time."""
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame(rng.normal(size=(20, 3)), columns=["a", "b", "c"])
+    transformer = make_transform().fit(df)
+
+    assert list(transformer.feature_names_in_) == ["a", "b", "c"]
+    assert transformer.n_features_in_ == 3
+    transformer.transform(df)
+
+    with pytest.raises(ValueError, match="feature names should match"):
+        transformer.transform(df[["c", "b", "a"]])
+    with pytest.raises(ValueError, match="feature names should match"):
+        transformer.transform(df.rename(columns={"a": "d"}))

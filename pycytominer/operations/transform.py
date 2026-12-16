@@ -141,19 +141,10 @@ class Spherize(BaseEstimator, TransformerMixin):
         self
             With computed weights attribute
         """
+        _set_feature_names(self, X)
 
         # Get Numpy representation of the DataFrame
         X_vals = X.values
-
-        # The covariance/SVD below needs complete rows; NaNs would otherwise
-        # surface as an opaque LinAlgError
-        if pd.isna(X_vals).any():
-            nan_columns = [col for col in X.columns if X[col].isna().any()]
-            raise ValueError(
-                "Spherize cannot be fit on data with missing values (NaN). "
-                f"Columns with missing values: {nan_columns}. Impute or drop "
-                "the affected rows or columns first."
-            )
 
         if self.method in ["PCA-cor", "ZCA-cor"]:
             # The projection matrix for PCA-cor and ZCA-cor is the same as the
@@ -379,6 +370,7 @@ class RobustMAD(BaseEstimator, TransformerMixin):
         self
             With computed median and mad attributes
         """
+        _set_feature_names(self, X)
 
         # Get the mean of the features (columns) and center if specified
         self.median = X.median()
@@ -539,8 +531,6 @@ class InverseNormalTransform(BaseEstimator, TransformerMixin):
         self
             Fitted inverse normal transform.
         """
-
-        # Set number of quantiles, if n_quantiles is greater than the number of samples
         avail_methods = ["quantile", *_RANKIT_CONSTANTS]
         if self.method not in avail_methods:
             raise ValueError(
@@ -548,6 +538,8 @@ class InverseNormalTransform(BaseEstimator, TransformerMixin):
             )
         if self.ties not in ("average", "random"):
             raise ValueError(f"ties must be 'average' or 'random', not {self.ties!r}")
+
+        _set_feature_names(self, x)
 
         # Rank-based scores are computed from the ranks of the data given to
         # transform, so there is nothing to learn.

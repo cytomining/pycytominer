@@ -146,8 +146,13 @@ def test_save_normalize_transform_numpy_error_message_is_not_pandas_specific():
         ),
         (
             "inverse_normal",
-            {"n_quantiles": 4},
-            {"inverse_normal_n_quantiles": 4},
+            {"n_quantiles": 4, "method": "quantile", "random_state": 7},
+            {
+                "inverse_normal_n_quantiles": 4,
+                "inverse_normal_method": "quantile",
+                "inverse_normal_ties": "average",
+                "inverse_normal_random_state": 7,
+            },
         ),
     ],
 )
@@ -256,7 +261,15 @@ def test_load_normalize_transform_rejects_foreign_onnx_file():
                 "spherize_epsilon": "epsilon",
             },
         ),
-        ("inverse_normal", {"inverse_normal_n_quantiles": "n_quantiles"}),
+        (
+            "inverse_normal",
+            {
+                "inverse_normal_n_quantiles": "n_quantiles",
+                "inverse_normal_method": "method",
+                "inverse_normal_ties": "ties",
+                "inverse_normal_random_state": "random_state",
+            },
+        ),
     ],
 )
 def test_stored_params_match_original_scaler_attributes(method, attr_by_param):
@@ -385,7 +398,7 @@ def _rewrite_versions(path, versions):
     onnx.save(model, path)
 
 
-def test_load_raises_on_version_mismatch():
+def test_load_warns_on_version_mismatch():
     transform_file = os.path.join(tmpdir, "test_transform_io_version_mismatch.onnx")
     save_normalize_transform(
         scaler=_fitted_scaler("standardize"),
@@ -396,10 +409,18 @@ def test_load_raises_on_version_mismatch():
     versions["pandas"] = "0.0.1"
     _rewrite_versions(transform_file, versions)
 
-    with pytest.raises(ValueError, match=r"pandas: saved with 0\.0\.1"):
-        load_normalize_transform(transform_file)
+    with pytest.warns(UserWarning, match=r"pandas: saved with 0\.0\.1"):
+        loaded, method, _, _ = load_normalize_transform(transform_file)
+
+    # The transform still loads and applies
+    assert method == "standardize"
+    np.testing.assert_allclose(
+        loaded.transform(data_df),
+        _fitted_scaler("standardize").transform(data_df),
+    )
 
 
+@pytest.mark.filterwarnings("error")
 def test_load_skips_version_check_when_not_recorded():
     transform_file = os.path.join(tmpdir, "test_transform_io_no_versions.onnx")
     save_normalize_transform(
@@ -468,3 +489,24 @@ def test_normalize_without_transform_files_does_not_need_onnx(no_onnx):
 
     result = normalize(data_df.copy(), features=features, meta_features=[])
     assert list(result.columns) == features
+
+
+def test_require_onnx_is_public(no_onnx):
+    """require_onnx is exported from cyto_utils for callers that want to
+    check for the extra themselves."""
+    from pycytominer.cyto_utils import require_onnx
+
+    with pytest.raises(ImportError, match=r"pycytominer\[onnx\]"):
+        require_onnx()
+
+
+def test_save_requires_existing_parent_directory(tmp_path):
+    """Saving into a missing directory raises without creating it."""
+    missing = tmp_path / "missing_dir"
+    with pytest.raises(FileNotFoundError, match="does not exist"):
+        save_normalize_transform(
+            _fitted_scaler("standardize"),
+            "standardize",
+            str(missing / "t.onnx"),
+        )
+    assert not missing.exists()

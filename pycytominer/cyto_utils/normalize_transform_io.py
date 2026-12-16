@@ -5,8 +5,8 @@ Fitted transforms are stored as a single ONNX file (at whatever path the
 caller provides, which must end in ".onnx"; no parent-directory requirements
 are imposed here). ONNX stores plain data -- a small computation graph plus its weights --
 rather than pickled Python objects, so loading a file never executes code. The
-versions of the software that wrote a file are recorded, and loading raises an
-error if they differ from the current environment, to keep results reproducible.
+versions of the software that wrote a file are recorded, and loading warns if
+they differ from the current environment, since results may then not reproduce.
 This lets a transform fit on one set of samples (e.g. controls) be reapplied
 later to other subsets of data without re-fitting.
 
@@ -24,7 +24,11 @@ What is stored, by method:
   ranks), so its fitted values (the quantile landmarks, if any) are stored in
   the file as ordinary tensors next to an identity graph, and pycytominer
   rebuilds the estimator from them on load. This is still data-only: nothing
-  in the file is executed.
+  in the file is executed. Only ``inverse_normal_method="quantile"`` carries
+  fitted state. The rank-based methods ("blom", "tukey", "van_der_waerden",
+  "hazen") learn nothing at fit time: a saved file only records their
+  settings, and applying it re-ranks whatever data it is given, so the result
+  equals normalizing that data directly.
 
 The method, the feature order the transform was fit on, the method-specific
 fitting parameters, and the Python, pandas, scikit-learn and pycytominer
@@ -36,6 +40,7 @@ Netron).
 import json
 import pathlib
 import platform
+import warnings
 from typing import Any, Optional, Union
 
 import numpy as np
@@ -60,7 +65,7 @@ _OPSET_VERSION = 13
 _IR_VERSION = 8
 
 
-def _require_onnx() -> None:
+def require_onnx() -> None:
     """Raise a helpful error if the optional ONNX dependencies are missing.
 
     Saving and loading normalize transforms needs ``onnx`` and ``onnxruntime``,
@@ -300,8 +305,9 @@ def _extract_normalize_scaler_params(scaler: Any, method: str) -> dict[str, Any]
 
     These are already embedded in the graph itself (as weights), so they aren't
     needed to reapply the transform. They're recorded as their own metadata
-    entry purely so the file is self-documenting: a user can see which
-    parameters a saved transform was fit with without loading it.
+    entry so the file is self-documenting (a user can see which parameters a
+    saved transform was fit with without loading it), and so `normalize` can
+    warn when a caller passes conflicting values alongside a saved transform.
 
     Parameters
     ----------
@@ -324,7 +330,18 @@ def _extract_normalize_scaler_params(scaler: Any, method: str) -> dict[str, Any]
             "spherize_epsilon": scaler.epsilon,
         }
     if method == "inverse_normal":
-        return {"inverse_normal_n_quantiles": scaler.n_quantiles}
+        return {
+            "inverse_normal_n_quantiles": scaler.n_quantiles,
+            "inverse_normal_method": scaler.method,
+            "inverse_normal_ties": scaler.ties,
+            # np.integer is not JSON serializable; other invalid types are
+            # rejected with a clear error by _inverse_normal_config
+            "inverse_normal_random_state": (
+                int(scaler.random_state)
+                if isinstance(scaler.random_state, np.integer)
+                else scaler.random_state
+            ),
+        }
     return {}
 
 
@@ -388,7 +405,7 @@ def _software_versions() -> dict[str, str]:
 
 
 def _check_software_versions(input_path: pathlib.Path, saved: Any) -> None:
-    """Raise if the versions recorded at save time differ from this environment.
+    """Warn if the versions recorded at save time differ from this environment.
 
     Files without a versions entry (e.g. written before it was recorded) are not
     checked.
@@ -403,8 +420,12 @@ def _check_software_versions(input_path: pathlib.Path, saved: Any) -> None:
     Raises
     ------
     ValueError
-        If `saved` is not a mapping, or any recorded version differs from the
-        current environment.
+        If `saved` is not a mapping.
+
+    Warns
+    -----
+    UserWarning
+        If any recorded version differs from the current environment.
     """
     if saved is None:
         return
@@ -424,10 +445,43 @@ def _check_software_versions(input_path: pathlib.Path, saved: Any) -> None:
             f"{name}: saved with {was}, current {now}"
             for name, (was, now) in mismatched.items()
         )
-        raise ValueError(
+        warnings.warn(
             f"'{input_path}' was saved in a different software environment ({details}). "
-            "We recommend recreating the original environment to use this scalar. "
-            "Proceed at your own risk!"
+            "Results may differ from those in the original environment; recreate "
+            "that environment if you need them to reproduce exactly.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
+def check_transform_output_file(output_file: Union[str, pathlib.Path]) -> None:
+    """Check that a transform can be written to `output_file`.
+
+    `normalize` calls this before fitting, so a bad path fails fast instead of
+    after the fit.
+
+    Parameters
+    ----------
+    output_file : str or pathlib.Path
+        Where the transform will be written.
+
+    Raises
+    ------
+    ValueError
+        If `output_file` does not end in ".onnx".
+    FileNotFoundError
+        If the parent directory of `output_file` does not exist. Pycytominer
+        does not create missing directories.
+    """
+    output_path = pathlib.Path(output_file)
+    if output_path.suffix != ".onnx":
+        raise ValueError(
+            f"Expected an ONNX file (with .onnx extension), but got '{output_file}'."
+        )
+    if not output_path.parent.is_dir():
+        raise FileNotFoundError(
+            f"The directory for '{output_file}' does not exist. Create it first: "
+            "pycytominer does not create missing directories."
         )
 
 
@@ -465,6 +519,8 @@ def save_normalize_transform(
 
     Raises
     ------
+    FileNotFoundError
+        If the parent directory of `output_file` does not exist.
     ValueError
         If `output_file` does not end in ".onnx", if `method` is not a
         supported method, if the feature names are
@@ -478,14 +534,11 @@ def save_normalize_transform(
     ...     scaler, "standardize", "controls_standardize.onnx"
     ... )  # doctest: +SKIP
     """
-    _require_onnx()
+    require_onnx()
     import onnx
     from onnx import helper
 
-    if pathlib.Path(output_file).suffix != ".onnx":
-        raise ValueError(
-            f"Expected an ONNX file (with .onnx extension), but got '{output_file}'."
-        )
+    check_transform_output_file(output_file)
 
     method = method.lower()
     if method not in AVAIL_NORM_METHODS:
@@ -595,8 +648,7 @@ def load_normalize_transform(
     ----------
     input_file : str or pathlib.Path
         Path to the saved transform, exactly as passed to
-        `save_normalize_transform`
-        this is an ONNX file type (.onnx)
+        `save_normalize_transform`. Must end in ".onnx".
 
     Returns
     -------
@@ -620,9 +672,14 @@ def load_normalize_transform(
     ValueError
         If the file cannot be parsed as ONNX, is not a pycytominer normalize
         transform, records a method outside `AVAIL_NORM_METHODS`, carries a
-        malformed payload (bad features, missing tensors or columns), or was
-        saved with different Python, pandas, scikit-learn or pycytominer
-        versions than the current environment.
+        or carries a malformed payload (bad features, missing tensors or
+        columns).
+
+    Warns
+    -----
+    UserWarning
+        If the file was saved with different Python, pandas, scikit-learn or
+        pycytominer versions than the current environment.
 
     Examples
     --------
@@ -630,7 +687,7 @@ def load_normalize_transform(
     ...     "controls_standardize.onnx"
     ... )  # doctest: +SKIP
     """
-    _require_onnx()
+    require_onnx()
     import onnx
 
     input_path = pathlib.Path(input_file)

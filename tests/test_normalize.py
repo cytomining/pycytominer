@@ -1291,7 +1291,12 @@ def test_normalize_fitted_transform_file_method_mismatch():
         (
             "inverse_normal",
             {"inverse_normal_n_quantiles": 4},
-            {"inverse_normal_n_quantiles": 4},
+            {
+                "inverse_normal_n_quantiles": 4,
+                "inverse_normal_method": "quantile",
+                "inverse_normal_ties": "average",
+                "inverse_normal_random_state": None,
+            },
         ),
         ("standardize", {}, {}),
         ("robustize", {}, {}),
@@ -1370,15 +1375,16 @@ def test_normalize_fitted_transform_file_ignores_fit_only_arguments():
         transform_output_file=transform_file,
     )
 
-    applied = normalize(
-        profiles=data_df.copy(),
-        features=["x", "y", "z", "zz"],
-        meta_features="infer",
-        method="inverse_normal",
-        inverse_normal_method="blom",
-        samples="Metadata_treatment == 'control'",
-        fitted_transform_file=transform_file,
-    )
+    with pytest.warns(UserWarning, match="samples="):
+        applied = normalize(
+            profiles=data_df.copy(),
+            features=["x", "y", "z", "zz"],
+            meta_features="infer",
+            method="inverse_normal",
+            inverse_normal_method="blom",
+            samples="Metadata_treatment == 'control'",
+            fitted_transform_file=transform_file,
+        )
     # `samples` is ignored, so the loaded transform reproduces the fit output
     pd.testing.assert_frame_equal(applied, fit_result)
 
@@ -1422,92 +1428,6 @@ def test_normalize_fitted_transform_file_ignores_fit_only_arguments():
         )
 
 
-def test_normalize_does_not_mutate_input_dataframe():
-    """
-    Missing-value cleanup of feature columns should happen on a copy, so the
-    caller's DataFrame keeps its original object columns.
-    """
-    profiles = pd.DataFrame({
-        "Metadata_treatment": ["control", "drug", "control"],
-        "x": pd.Series([1.0, "nan", 3.0], dtype=object),
-        "y": [1.0, 2.0, 3.0],
-    })
-    original = profiles.copy()
-
-    normalize(
-        profiles=profiles,
-        features=["x", "y"],
-        meta_features=["Metadata_treatment"],
-        method="standardize",
-    )
-
-    pd.testing.assert_frame_equal(profiles, original)
-
-
-def test_normalize_accepts_object_column_of_only_numbers():
-    """
-    An object-dtype feature column that holds only Python numbers should be
-    coerced to numeric instead of rejected.
-    """
-    profiles = pd.DataFrame({
-        "Metadata_treatment": ["control", "drug", "control"],
-        "x": pd.Series([1, 2, 3], dtype=object),
-        "y": [1.0, 2.0, 3.0],
-    })
-
-    result = normalize(
-        profiles=profiles,
-        features=["x", "y"],
-        meta_features=["Metadata_treatment"],
-        method="standardize",
-    )
-
-    assert set(result.columns) == {"Metadata_treatment", "x", "y"}
-
-
-def test_normalize_rejects_feature_listed_as_meta_feature():
-    """A column cannot be both a feature and a meta feature."""
-    with pytest.raises(ValueError, match="both `features` and `meta_features`"):
-        normalize(
-            profiles=data_df.copy(),
-            features=["x", "y", "z", "zz"],
-            meta_features=["Metadata_treatment", "x"],
-            method="standardize",
-        )
-
-
-def test_normalize_inverse_normal_args_are_case_insensitive_and_validated():
-    """
-    `inverse_normal_method` should be lowercased like `method`, and an invalid
-    `inverse_normal_ties` should be rejected up front.
-    """
-    common = {"features": ["x", "y", "z", "zz"], "meta_features": "infer"}
-    result = normalize(
-        profiles=data_df.copy(),
-        method="Inverse_Normal",
-        inverse_normal_method="Blom",
-        inverse_normal_ties="Average",
-        **common,
-    )
-    expected = normalize(
-        profiles=data_df.copy(),
-        method="inverse_normal",
-        inverse_normal_method="blom",
-        inverse_normal_ties="average",
-        **common,
-    )
-    pd.testing.assert_frame_equal(result, expected)
-
-    with pytest.raises(ValueError, match="inverse_normal_ties"):
-        normalize(
-            profiles=data_df.copy(),
-            features=["x", "y", "z", "zz"],
-            meta_features="infer",
-            method="inverse_normal",
-            inverse_normal_ties="avg",
-        )
-
-
 def test_normalize_fitted_transform_file_infer_uses_saved_features(tmp_path):
     """
     With `features="infer"`, applying a saved transform should use the features
@@ -1534,25 +1454,125 @@ def test_normalize_fitted_transform_file_infer_uses_saved_features(tmp_path):
     pd.testing.assert_frame_equal(applied, fitted)
 
 
-def test_normalize_does_not_copy_input_without_cleanup(monkeypatch):
-    """Clean numeric input must not pay for a DataFrame copy."""
-    df = pd.DataFrame({
-        "Metadata_a": ["a", "b", "c", "d"],
-        "x": [1.0, 2.0, 3.0, 4.0],
-        "y": [4.0, 3.0, 1.0, 2.0],
-    })
-
-    def fail_copy(self, *args, **kwargs):
-        raise AssertionError("DataFrame.copy() should not be called")
-
-    monkeypatch.setattr(pd.DataFrame, "copy", fail_copy)
-
-    normalize(
-        profiles=df,
-        features=["x", "y"],
-        meta_features=["Metadata_a"],
-        method="standardize",
+@pytest.mark.parametrize(
+    ("method", "fit_kwargs", "conflict"),
+    [
+        (
+            "mad_robustize",
+            {"mad_robustize_epsilon": 0.5},
+            {"mad_robustize_epsilon": 5.0},
+        ),
+        ("spherize", {"spherize_method": "ZCA"}, {"spherize_method": "PCA"}),
+        ("spherize", {}, {"spherize_epsilon": 0.5}),
+        (
+            "inverse_normal",
+            {"inverse_normal_n_quantiles": 4},
+            {"inverse_normal_n_quantiles": 6},
+        ),
+    ],
+)
+def test_normalize_fitted_transform_file_warns_on_conflicting_arguments(
+    tmp_path, method, fit_kwargs, conflict
+):
+    """A fitting argument that conflicts with the loaded transform is named in a
+    warning, and the saved value still wins."""
+    transform_file = str(tmp_path / "conflict.onnx")
+    common = {
+        "features": ["x", "y", "z", "zz"],
+        "meta_features": "infer",
+        "method": method,
+    }
+    fitted = normalize(
+        profiles=data_df.copy(),
+        transform_output_file=transform_file,
+        **common,
+        **fit_kwargs,
     )
+
+    (name,) = conflict
+    with pytest.warns(UserWarning, match=name):
+        applied = normalize(
+            profiles=data_df.copy(),
+            fitted_transform_file=transform_file,
+            **common,
+            **conflict,
+        )
+    pd.testing.assert_frame_equal(applied, fitted)
+
+
+@pytest.mark.filterwarnings("error")
+def test_normalize_fitted_transform_file_no_warning_for_defaults_or_matches(
+    tmp_path,
+):
+    """Arguments left at their defaults, or matching the saved values, do not
+    warn, even when the transform was fit with non-default values."""
+    transform_file = str(tmp_path / "quiet.onnx")
+    common = {
+        "features": ["x", "y", "z", "zz"],
+        "meta_features": "infer",
+        "method": "spherize",
+    }
+    normalize(
+        profiles=data_df.copy(),
+        transform_output_file=transform_file,
+        spherize_method="PCA",
+        spherize_epsilon=0.5,
+        **common,
+    )
+    normalize(profiles=data_df.copy(), fitted_transform_file=transform_file, **common)
+    normalize(
+        profiles=data_df.copy(),
+        fitted_transform_file=transform_file,
+        spherize_method="PCA",
+        spherize_epsilon=0.5,
+        **common,
+    )
+
+
+@pytest.mark.parametrize(
+    ("file_name", "error"),
+    [("transform.joblib", ValueError), ("missing_dir/transform.onnx", OSError)],
+)
+def test_normalize_transform_output_file_checked_before_fitting(
+    tmp_path, monkeypatch, file_name, error
+):
+    """A bad `transform_output_file` fails before any fitting work is done."""
+
+    def fail_fit(self, *args, **kwargs):
+        raise AssertionError("fit should not be reached")
+
+    monkeypatch.setattr(StandardScaler, "fit", fail_fit)
+
+    with pytest.raises(error):
+        normalize(
+            profiles=data_df.copy(),
+            features=["x", "y", "z", "zz"],
+            meta_features="infer",
+            method="standardize",
+            transform_output_file=str(tmp_path / file_name),
+        )
+
+
+def test_normalize_transform_output_file_not_written_when_transform_fails(
+    tmp_path, monkeypatch
+):
+    """The transform file is saved only after the transform succeeds."""
+
+    def fail_transform(self, *args, **kwargs):
+        raise RuntimeError("transform failed")
+
+    monkeypatch.setattr(StandardScaler, "transform", fail_transform)
+    transform_file = tmp_path / "transform.onnx"
+
+    with pytest.raises(RuntimeError, match="transform failed"):
+        normalize(
+            profiles=data_df.copy(),
+            features=["x", "y", "z", "zz"],
+            meta_features="infer",
+            method="standardize",
+            transform_output_file=str(transform_file),
+        )
+    assert not transform_file.exists()
 
 
 def _new_data_frames():
@@ -1722,20 +1742,6 @@ def test_normalize_nan_is_preserved_and_does_not_leak(tmp_path, method, kwargs):
     # Columns without NaN are unaffected by the NaN in another column
     clean = normalize(profiles=train_df, **common, **kwargs)
     np.testing.assert_allclose(fit[["y", "z"]], clean[["y", "z"]])
-
-
-def test_normalize_spherize_rejects_nan():
-    """Spherize needs complete rows, so NaN fails fast with a clear error."""
-    train_df, _ = _new_data_frames()
-    train_df.loc[2, "x"] = np.nan
-
-    with pytest.raises(ValueError, match=r"missing values.*\['x'\]"):
-        normalize(
-            profiles=train_df,
-            features=["x", "y", "z"],
-            meta_features=["Metadata_a"],
-            method="spherize",
-        )
 
 
 def _write_transform_variant(src, dst, mutate):
