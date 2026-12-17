@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pathlib
+from typing import Any
 
 import fire
 import numpy as np
@@ -211,6 +212,94 @@ def test_cli_normalize_drop_cosmicqc_rows(tmp_path: pathlib.Path) -> None:
         result["Feature_2"],
         [-1.224744871391589, 0.0, 1.224744871391589],
     )
+
+
+@pytest.mark.parametrize(
+    "method_kwargs",
+    [
+        {"method": "standardize"},
+        {"method": "robustize"},
+        {"method": "mad_robustize", "mad_robustize_epsilon": 0.5},
+        {"method": "spherize", "spherize_method": "ZCA-cor"},
+        {"method": "spherize", "spherize_method": "PCA", "spherize_center": False},
+        {
+            "method": "inverse_normal",
+            "inverse_normal_method": "quantile",
+            "inverse_normal_n_quantiles": 3,
+        },
+    ],
+    ids=lambda kwargs: "-".join(str(value) for value in kwargs.values()),
+)
+def test_cli_normalize_transform_save_and_apply(
+    tmp_path: pathlib.Path, method_kwargs: dict[str, Any]
+) -> None:
+    """Ensure CLI normalize forwards transform_output_file/fitted_transform_file,
+    and that a transform saved by one call reproduces its output in another."""
+    _, profiles_path = _write_profiles(tmp_path)
+    fit_output_path = tmp_path / "normalized.csv"
+    transform_path = tmp_path / "transform.onnx"
+    common: dict[str, Any] = {
+        "profiles": str(profiles_path),
+        "features": "Feature_1,Feature_2",
+        "meta_features": "Metadata_Plate,Metadata_Well",
+    }
+
+    cli = PycytominerCLI()
+    cli.normalize(
+        output_file=str(fit_output_path),
+        transform_output_file=str(transform_path),
+        **common,
+        **method_kwargs,
+    )
+
+    assert transform_path.exists()
+
+    applied_output_path = tmp_path / "normalized_applied.csv"
+    cli.normalize(
+        output_file=str(applied_output_path),
+        fitted_transform_file=str(transform_path),
+        method=method_kwargs["method"],
+        **common,
+    )
+
+    fit_result = pd.read_csv(fit_output_path)
+    applied_result = pd.read_csv(applied_output_path)
+    pd.testing.assert_frame_equal(fit_result, applied_result)
+
+
+def test_cli_normalize_rejects_both_transform_files(tmp_path: pathlib.Path) -> None:
+    """Ensure CLI normalize refuses to both load and save a transform."""
+    _, profiles_path = _write_profiles(tmp_path)
+
+    with pytest.raises(ValueError, match="Only one of"):
+        PycytominerCLI().normalize(
+            profiles=str(profiles_path),
+            output_file=str(tmp_path / "normalized.csv"),
+            features="Feature_1,Feature_2",
+            meta_features="Metadata_Plate,Metadata_Well",
+            transform_output_file=str(tmp_path / "a.onnx"),
+            fitted_transform_file=str(tmp_path / "b.onnx"),
+        )
+
+
+def test_cli_normalize_overwrite_transform(tmp_path: pathlib.Path) -> None:
+    """Ensure CLI normalize refuses to replace a transform file unless
+    overwrite_transform is passed."""
+    _, profiles_path = _write_profiles(tmp_path)
+    transform_path = tmp_path / "transform.onnx"
+    common: dict[str, Any] = {
+        "profiles": str(profiles_path),
+        "output_file": str(tmp_path / "normalized.csv"),
+        "features": "Feature_1,Feature_2",
+        "meta_features": "Metadata_Plate,Metadata_Well",
+        "transform_output_file": str(transform_path),
+    }
+
+    cli = PycytominerCLI()
+    cli.normalize(**common)
+    with pytest.raises(FileExistsError):
+        cli.normalize(**common)
+    cli.normalize(overwrite_transform=True, **common)
 
 
 def test_cli_feature_select(tmp_path: pathlib.Path) -> None:
