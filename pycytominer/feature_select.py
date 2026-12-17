@@ -68,8 +68,10 @@ def feature_select(
         OME-Arrow-backed inputs.
     samples : str, default "all"
         Samples to provide operation on.
-    operation: list of str or str, default "variance_threshold
-        Operations to perform on the input profiles.
+    operation : list of str or str, default "variance_threshold"
+        Operations to perform on the input profiles. They run in the order given,
+        and each one only checks the features that earlier ones kept. Run
+        ``drop_na_columns`` before ``correlation_threshold``: it is faster.
     output_file : str, optional
         If provided, will write feature selected profiles to file. If not specified, will
         return the feature selected profiles as output. We recommend that this output file be
