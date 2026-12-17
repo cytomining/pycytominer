@@ -97,9 +97,18 @@ class OnnxNormalizeTransform:
     ----------
     feature_names_in_ : numpy.ndarray
         The feature columns (in order) the transform was fit on.
+    preserve_float32 : bool
+        Whether all-float32 input gives float32 output, as the fitted
+        estimator would. True for every affine method except "spherize",
+        whose fitted estimator returns float64.
     """
 
-    def __init__(self, model_bytes: bytes, feature_names: list[str]) -> None:
+    def __init__(
+        self,
+        model_bytes: bytes,
+        feature_names: list[str],
+        preserve_float32: bool = True,
+    ) -> None:
         """Initialize the transform from a serialized ONNX model.
 
         Parameters
@@ -108,6 +117,8 @@ class OnnxNormalizeTransform:
             The serialized ONNX model as a byte string.
         feature_names : list[str]
             The names of the input features, in the order they were fit on.
+        preserve_float32 : bool, default True
+            Whether to return float32 when every input column is float32.
 
         Raises
         ------
@@ -130,6 +141,7 @@ class OnnxNormalizeTransform:
             )
         self.feature_names_in_ = np.asarray(feature_names, dtype=object)
         self.n_features_in_ = len(feature_names)
+        self.preserve_float32 = preserve_float32
 
     def transform(self, X: pd.DataFrame) -> np.ndarray:
         """Apply the transform.
@@ -157,8 +169,22 @@ class OnnxNormalizeTransform:
                 f"Features seen at fit time: {list(self.feature_names_in_)}. "
                 f"Features seen now: {list(incoming)}."
             )
+        # The graph's input is declared as float64 (TensorProto.DOUBLE) and
+        # ONNX Runtime rejects any other dtype, so cast here. Every value
+        # normalize() accepts (ints, bools, nullable ints with pd.NA, float32)
+        # converts exactly or to the nearest double, with pd.NA becoming NaN;
+        # non-numeric values raise a ValueError.
         values = X.to_numpy(dtype=np.float64, na_value=np.nan)
-        return self._session.run(None, {self._input_name: values})[0]
+        result = self._session.run(None, {self._input_name: values})[0]
+        # The fitted estimators keep float32 when every input column is
+        # float32, so match that rather than always returning float64.
+        if (
+            self.preserve_float32
+            and len(X.columns)
+            and all(dtype == np.float32 for dtype in X.dtypes)
+        ):
+            result = result.astype(np.float32)
+        return result
 
 
 def _affine_parts(scaler: Any, method: str) -> dict[str, Any]:
@@ -454,7 +480,9 @@ def _check_software_versions(input_path: pathlib.Path, saved: Any) -> None:
         )
 
 
-def check_transform_output_file(output_file: Union[str, pathlib.Path]) -> None:
+def check_transform_output_file(
+    output_file: Union[str, pathlib.Path], overwrite: bool = False
+) -> None:
     """Check that a transform can be written to `output_file`.
 
     `normalize` calls this before fitting, so a bad path fails fast instead of
@@ -464,6 +492,8 @@ def check_transform_output_file(output_file: Union[str, pathlib.Path]) -> None:
     ----------
     output_file : str or pathlib.Path
         Where the transform will be written.
+    overwrite : bool, default False
+        Whether an existing file at `output_file` may be replaced.
 
     Raises
     ------
@@ -472,6 +502,8 @@ def check_transform_output_file(output_file: Union[str, pathlib.Path]) -> None:
     FileNotFoundError
         If the parent directory of `output_file` does not exist. Pycytominer
         does not create missing directories.
+    FileExistsError
+        If `output_file` already exists and `overwrite` is False.
     """
     output_path = pathlib.Path(output_file)
     if output_path.suffix != ".onnx":
@@ -483,6 +515,47 @@ def check_transform_output_file(output_file: Union[str, pathlib.Path]) -> None:
             f"The directory for '{output_file}' does not exist. Create it first: "
             "pycytominer does not create missing directories."
         )
+    if output_path.exists() and not overwrite:
+        raise FileExistsError(
+            f"'{output_file}' already exists. Choose another path, or pass "
+            "overwrite=True (overwrite_transform=True in normalize) to replace it."
+        )
+
+
+def _check_features_match_scaler(scaler: Any, features: list[str]) -> None:
+    """Raise if `features` disagree with what `scaler` was fit on.
+
+    The saved feature list labels the columns of the transform, which applies
+    positionally, so a mismatch would silently mislabel every output column.
+
+    Parameters
+    ----------
+    scaler : Any
+        The fitted scaler.
+    features : list[str]
+        The feature names to record, in order.
+
+    Raises
+    ------
+    ValueError
+        If the scaler recorded feature names and `features` differs from them
+        in names or order, or if the number of features differs from the
+        number the scaler was fit on.
+    """
+    fitted_names = getattr(scaler, "feature_names_in_", None)
+    if fitted_names is not None:
+        fitted_names = [str(name) for name in fitted_names]
+        if features != fitted_names:
+            raise ValueError(
+                "`features` must match the feature names, in order, that the "
+                f"scaler was fit on. Scaler: {fitted_names}. Given: {features}."
+            )
+    n_fitted = getattr(scaler, "n_features_in_", None)
+    if n_fitted is not None and len(features) != n_fitted:
+        raise ValueError(
+            f"The scaler was fit on {n_fitted} features, but {len(features)} "
+            "feature names were given."
+        )
 
 
 def save_normalize_transform(
@@ -490,6 +563,7 @@ def save_normalize_transform(
     method: str,
     output_file: Union[str, pathlib.Path],
     features: Optional[list[str]] = None,
+    overwrite: bool = False,
 ) -> Union[str, pathlib.Path]:
     """Save the fitted parameters of a normalize() scaler to disk as ONNX.
 
@@ -511,6 +585,10 @@ def save_normalize_transform(
         The feature columns (in order) `scaler` was fit on. If None, they are
         read from `scaler.feature_names_in_`, which only scikit-learn scalers
         fit on a DataFrame provide; the other scalers require this argument.
+        If the scaler recorded feature names, `features` must equal them,
+        in the same order.
+    overwrite : bool, default False
+        Whether an existing file at `output_file` may be replaced.
 
     Returns
     -------
@@ -521,9 +599,12 @@ def save_normalize_transform(
     ------
     FileNotFoundError
         If the parent directory of `output_file` does not exist.
+    FileExistsError
+        If `output_file` already exists and `overwrite` is False.
     ValueError
         If `output_file` does not end in ".onnx", if `method` is not a
-        supported method, if the feature names are
+        supported method, if `features` disagrees with the names or number
+        of features the scaler was fit on, if the feature names are
         unavailable (`features` is None and `scaler` has no
         `feature_names_in_` attribute), or if
         an inverse normal transform's `random_state` is not an int or None.
@@ -538,7 +619,7 @@ def save_normalize_transform(
     import onnx
     from onnx import helper
 
-    check_transform_output_file(output_file)
+    check_transform_output_file(output_file, overwrite=overwrite)
 
     method = method.lower()
     if method not in AVAIL_NORM_METHODS:
@@ -557,6 +638,7 @@ def save_normalize_transform(
     # feature_names_in_ is an object array that may hold non-str labels (ints,
     # np.str_); the names go into ONNX metadata as JSON, so they must be plain str.
     features = [str(name) for name in features]
+    _check_features_match_scaler(scaler, features)
     n_features = len(features)
     model_metadata: dict[str, Any] = {
         "method": method,
@@ -744,7 +826,11 @@ def load_normalize_transform(
         if method == "inverse_normal":
             scaler = _load_inverse_normal(model, model_metadata, features)
         else:
-            scaler = OnnxNormalizeTransform(model.SerializeToString(), features)
+            scaler = OnnxNormalizeTransform(
+                model.SerializeToString(),
+                features,
+                preserve_float32=method != "spherize",
+            )
     except Exception as exc:
         raise ValueError(
             f"{not_a_transform}: its '{method}' payload is incomplete or "

@@ -282,6 +282,26 @@ def test_cli_normalize_rejects_both_transform_files(tmp_path: pathlib.Path) -> N
         )
 
 
+def test_cli_normalize_overwrite_transform(tmp_path: pathlib.Path) -> None:
+    """Ensure CLI normalize refuses to replace a transform file unless
+    overwrite_transform is passed."""
+    _, profiles_path = _write_profiles(tmp_path)
+    transform_path = tmp_path / "transform.onnx"
+    common: dict[str, Any] = {
+        "profiles": str(profiles_path),
+        "output_file": str(tmp_path / "normalized.csv"),
+        "features": "Feature_1,Feature_2",
+        "meta_features": "Metadata_Plate,Metadata_Well",
+        "transform_output_file": str(transform_path),
+    }
+
+    cli = PycytominerCLI()
+    cli.normalize(**common)
+    with pytest.raises(FileExistsError):
+        cli.normalize(**common)
+    cli.normalize(overwrite_transform=True, **common)
+
+
 def test_cli_feature_select(tmp_path: pathlib.Path) -> None:
     """Ensure CLI feature_select drops low-variance features."""
     _, profiles_path = _write_profiles(tmp_path)

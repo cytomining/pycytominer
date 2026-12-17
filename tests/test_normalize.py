@@ -1,6 +1,7 @@
 import os
 import pathlib
 import random
+import sys
 import tempfile
 
 import numpy as np
@@ -20,6 +21,15 @@ random.seed(123)
 
 # Get temporary directory
 tmpdir = tempfile.gettempdir()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_tmpdir(tmp_path, monkeypatch):
+    """Give each test its own temp folder. Transform files are never
+    overwritten by default, so fixed file names in a shared folder would
+    collide across tests and runs."""
+    monkeypatch.setattr(sys.modules[__name__], "tmpdir", str(tmp_path))
+
 
 # Setup testing files
 output_test_file_csv = os.path.join(tmpdir, "test.csv")
@@ -1573,6 +1583,59 @@ def test_normalize_transform_output_file_not_written_when_transform_fails(
             transform_output_file=str(transform_file),
         )
     assert not transform_file.exists()
+
+
+def test_normalize_transform_output_file_not_overwritten_by_default(tmp_path):
+    """An existing transform file is kept, before any fitting, unless
+    overwrite_transform=True."""
+    transform_file = tmp_path / "transform.onnx"
+    common = {
+        "profiles": data_df.copy(),
+        "features": ["x", "y", "z", "zz"],
+        "meta_features": "infer",
+        "transform_output_file": str(transform_file),
+    }
+    normalize(method="standardize", **common)
+    original = transform_file.read_bytes()
+
+    with pytest.raises(FileExistsError, match="overwrite_transform=True"):
+        normalize(method="robustize", **common)
+    assert transform_file.read_bytes() == original
+
+    normalize(method="robustize", overwrite_transform=True, **common)
+    assert load_normalize_transform(str(transform_file))[1] == "robustize"
+
+
+@pytest.mark.parametrize(
+    "transform_arg", ["transform_output_file", "fitted_transform_file"]
+)
+def test_normalize_output_file_cannot_be_a_transform_file(tmp_path, transform_arg):
+    """Writing the profiles to a transform's path would replace the transform,
+    so it is refused before any work, and an existing transform is untouched."""
+    transform_file = tmp_path / "transform.onnx"
+    if transform_arg == "fitted_transform_file":
+        normalize(
+            profiles=data_df.copy(),
+            features=["x", "y", "z", "zz"],
+            meta_features="infer",
+            transform_output_file=str(transform_file),
+        )
+        original = transform_file.read_bytes()
+
+    with pytest.raises(ValueError, match="same path"):
+        normalize(
+            profiles=data_df.copy(),
+            features=["x", "y", "z", "zz"],
+            meta_features="infer",
+            output_file=str(tmp_path / "." / "transform.onnx"),
+            output_type="parquet",
+            **{transform_arg: str(transform_file)},
+        )
+
+    if transform_arg == "fitted_transform_file":
+        assert transform_file.read_bytes() == original
+    else:
+        assert not transform_file.exists()
 
 
 def _new_data_frames():

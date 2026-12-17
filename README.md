@@ -270,6 +270,7 @@ If using `pycytominer` in a conda environment, in order to run `collate.py`, you
 
 `normalize` can save a fitted transform with `transform_output_file` and reapply it later with `fitted_transform_file`.
 Transforms are stored as [ONNX](https://onnx.ai/) files (plain data, so loading never executes code, unlike pickles).
+An existing transform file is never replaced unless you pass `overwrite_transform=True`.
 ONNX support is an optional extra, which keeps the core installation lightweight:
 
 ```bash

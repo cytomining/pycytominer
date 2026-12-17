@@ -217,6 +217,7 @@ class PycytominerCLI:
         inverse_normal_random_state: int | None = None,
         transform_output_file: str | None = None,
         fitted_transform_file: str | None = None,
+        overwrite_transform: bool = False,
     ) -> str:
         """Normalize profiles from a file and write the results to disk.
 
@@ -254,6 +255,8 @@ class PycytominerCLI:
                 apply a previously saved transform (written via
                 transform_output_file by a prior call). method must match the
                 method the loaded transform was fit with.
+            overwrite_transform: Whether transform_output_file may replace an
+                existing file. Without it, an existing file raises an error.
 
         Returns:
             The output file path.
@@ -289,6 +292,7 @@ class PycytominerCLI:
             inverse_normal_random_state=inverse_normal_random_state,
             transform_output_file=transform_output_file,
             fitted_transform_file=fitted_transform_file,
+            overwrite_transform=overwrite_transform,
         )
         if isinstance(result, str):
             _announce_output_file(result)

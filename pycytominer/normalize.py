@@ -3,8 +3,10 @@ Normalize observation features based on specified normalization method
 """
 
 import inspect
+import os
 import warnings
-from typing import Any, Literal, Optional, Union
+from functools import wraps
+from typing import Any, Callable, Literal, Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -24,6 +26,49 @@ from pycytominer.operations import InverseNormalTransform, RobustMAD, Spherize
 from pycytominer.operations.transform import _RANKIT_CONSTANTS
 
 
+def _refuse_output_file_over_transform(
+    func: Callable[..., Union[pd.DataFrame, str]],
+) -> Callable[..., Union[pd.DataFrame, str]]:
+    """Refuse an `output_file` that is also a transform file's path.
+
+    `write_to_file_if_user_specifies_output_details` removes `output_file`
+    before the body of `normalize` runs, so this check has to wrap it.
+
+    Parameters
+    ----------
+    func : Callable
+        The decorated `normalize`.
+
+    Returns
+    -------
+    Callable
+        `func`, raising a ``ValueError`` first if `output_file` resolves to the
+        same path as `transform_output_file` or `fitted_transform_file`, since
+        writing the profiles would replace the transform.
+    """
+    signature = inspect.signature(func)
+
+    @wraps(func)
+    def wrapper(*args: Any, **kwargs: Any) -> Union[pd.DataFrame, str]:
+        arguments = signature.bind_partial(*args, **kwargs).arguments
+        output_file = arguments.get("output_file")
+        if output_file is not None:
+            for name in ("transform_output_file", "fitted_transform_file"):
+                transform_file = arguments.get(name)
+                if transform_file is not None and os.path.realpath(
+                    output_file
+                ) == os.path.realpath(transform_file):
+                    raise ValueError(
+                        f"`output_file` and `{name}` are the same path "
+                        f"('{output_file}'); writing the profiles would replace "
+                        "the transform. Use different paths."
+                    )
+        return func(*args, **kwargs)
+
+    return wrapper
+
+
+@_refuse_output_file_over_transform
 @write_to_file_if_user_specifies_output_details
 def normalize(
     profiles: Union[str, pd.DataFrame],
@@ -49,6 +94,7 @@ def normalize(
     inverse_normal_random_state: Optional[int] = None,
     transform_output_file: Optional[str] = None,
     fitted_transform_file: Optional[str] = None,
+    overwrite_transform: bool = False,
 ) -> pd.DataFrame:
     """Normalize profiling features
 
@@ -163,7 +209,10 @@ def normalize(
         fitting entirely, providing both raises a ``ValueError``.
         Pycytominer does not create missing parent directories for this
         path; the directory must already exist, or a ``FileNotFoundError``
-        is raised before any fitting.
+        is raised before any fitting. An existing file at this path is not
+        replaced unless `overwrite_transform` is True (a ``FileExistsError``
+        is raised before any fitting), and the path must differ from
+        `output_file`.
         Only ``inverse_normal_method="quantile"`` carries fitted state for
         ``method="inverse_normal"``. The rank-based methods ("blom", "tukey",
         "van_der_waerden", "hazen") learn nothing from the data they are fit
@@ -188,7 +237,10 @@ def normalize(
         if not "infer", must contain the same feature columns the transform
         was fit on (any order). If "infer", the transform's saved features are
         used. Features are always reordered to match the order the transform
-        expects.
+        expects. Must differ from `output_file`, so the profiles never
+        replace the transform.
+    overwrite_transform : bool, default False
+        Whether `transform_output_file` may replace an existing file.
 
     Returns
     -------
@@ -221,11 +273,15 @@ def normalize(
         `features` or `meta_features` is a single string; when
         `transform_output_file` does not end in ".onnx"; when `method` or
         `features` do not match the loaded `fitted_transform_file`, or its
-        features are missing from `profiles`; and when
+        features are missing from `profiles`; when `output_file` is the same
+        path as `transform_output_file` or `fitted_transform_file`; and when
         ``mad_robustize_epsilon`` is None while fitting a new
         ``mad_robustize`` transform.
     FileNotFoundError
         If the directory for `transform_output_file` does not exist.
+    FileExistsError
+        If `transform_output_file` already exists and `overwrite_transform`
+        is False.
 
     Warns
     -----
@@ -286,7 +342,9 @@ def normalize(
     if fitted_transform_file is not None or transform_output_file is not None:
         require_onnx()
     if transform_output_file is not None:
-        check_transform_output_file(transform_output_file)
+        check_transform_output_file(
+            transform_output_file, overwrite=overwrite_transform
+        )
 
     # Load Data
     profiles = load_profiles(profiles)
@@ -533,6 +591,7 @@ def normalize(
             method=method,
             output_file=transform_output_file,
             features=features,
+            overwrite=overwrite_transform,
         )
 
     normalized = pd.concat([meta_df, passthrough_image_df, feature_df], axis="columns")
@@ -652,5 +711,5 @@ def _warn_ignored_fit_arguments(
             "These arguments are ignored because `fitted_transform_file` is "
             "already fit: " + "; ".join(ignored) + ".",
             UserWarning,
-            stacklevel=4,
+            stacklevel=5,
         )

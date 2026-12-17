@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import sys
 import tempfile
 
 import numpy as np
@@ -18,6 +19,15 @@ from pycytominer.cyto_utils.normalize_transform_io import (
 from pycytominer.operations import InverseNormalTransform, RobustMAD, Spherize
 
 tmpdir = tempfile.gettempdir()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_tmpdir(tmp_path, monkeypatch):
+    """Give each test its own temp folder. Transform files are never
+    overwritten by default, so fixed file names in a shared folder would
+    collide across tests and runs."""
+    monkeypatch.setattr(sys.modules[__name__], "tmpdir", str(tmp_path))
+
 
 features = ["x", "y", "z", "zz"]
 
@@ -549,3 +559,126 @@ def test_save_requires_existing_parent_directory(tmp_path):
             str(missing / "t.onnx"),
         )
     assert not missing.exists()
+
+
+@pytest.mark.parametrize(
+    "bad_features",
+    [["zz", "z", "y", "x"], ["x", "y", "z", "other"], ["x", "y", "z"]],
+    ids=["reordered", "renamed", "too_few"],
+)
+def test_save_rejects_features_that_disagree_with_scaler(tmp_path, bad_features):
+    """`features` label the transform's columns, which apply positionally, so a
+    list that disagrees with the fitted scaler is rejected and nothing is
+    written."""
+    path = tmp_path / "t.onnx"
+    for scaler in (
+        _fitted_scaler("standardize"),
+        RobustMAD().fit(data_df),
+        Spherize().fit(data_df),
+    ):
+        with pytest.raises(ValueError, match=r"features|feature names"):
+            save_normalize_transform(scaler, "standardize", path, features=bad_features)
+        assert not path.exists()
+
+
+def test_save_rejects_wrong_feature_count_without_names(tmp_path):
+    """A scaler fit on a bare array has no names, but its feature count is
+    still checked."""
+    scaler = StandardScaler().fit(data_df.to_numpy())
+    with pytest.raises(ValueError, match="fit on 4 features"):
+        save_normalize_transform(
+            scaler, "standardize", tmp_path / "t.onnx", features=["x", "y"]
+        )
+
+
+def test_save_refuses_to_overwrite_unless_asked(tmp_path):
+    """An existing transform file is kept unless overwrite=True."""
+    path = tmp_path / "t.onnx"
+    save_normalize_transform(_fitted_scaler("standardize"), "standardize", path)
+    original = path.read_bytes()
+
+    with pytest.raises(FileExistsError, match="already exists"):
+        save_normalize_transform(_fitted_scaler("robustize"), "robustize", path)
+    assert path.read_bytes() == original
+
+    save_normalize_transform(
+        _fitted_scaler("robustize"), "robustize", path, overwrite=True
+    )
+    assert load_normalize_transform(path)[1] == "robustize"
+
+
+@pytest.mark.parametrize(
+    ("method", "kwargs"),
+    [
+        ("standardize", {}),
+        ("robustize", {}),
+        ("mad_robustize", {}),
+        ("spherize", {}),
+        ("spherize", {"spherize_method": "PCA"}),
+        ("inverse_normal", {}),
+    ],
+)
+@pytest.mark.parametrize(
+    "make_column",
+    [
+        lambda: np.linspace(-1, 1, 8).astype(np.float32),
+        lambda: np.arange(8, dtype=np.int64),
+        lambda: pd.array([1, None, 3, 4, 5, 6, 7, 8], dtype="Int64"),
+        lambda: np.array([True, False] * 4),
+    ],
+    ids=["float32", "int64", "nullable_int_with_NA", "bool"],
+)
+def test_applied_transform_matches_fit_across_dtypes(
+    tmp_path, method, kwargs, make_column
+):
+    """Applying a saved transform gives the same values as the fit that
+    produced it, whatever numeric dtype the features have. The ONNX graph
+    computes in float64, so inputs are cast to it, and all-float32 input is
+    cast back to float32 where the fitted estimator would return float32."""
+    from pycytominer import normalize
+
+    column = make_column()
+    if isinstance(column, pd.arrays.IntegerArray) and method in (
+        "mad_robustize",
+        "spherize",
+    ):
+        pytest.skip(f"{method} cannot be fit on pd.NA, so there is nothing to apply")
+    profiles = data_df.copy()
+    profiles["x"] = column
+    is_float32 = column.dtype == np.float32
+    if is_float32:
+        profiles = profiles.astype(np.float32)
+    profiles.insert(0, "Metadata_id", range(len(profiles)))
+    common = {"features": features, "meta_features": ["Metadata_id"], "method": method}
+    transform_file = str(tmp_path / "t.onnx")
+
+    fitted = normalize(
+        profiles, transform_output_file=transform_file, **common, **kwargs
+    )
+    applied = normalize(
+        profiles, fitted_transform_file=transform_file, **common, **kwargs
+    )
+
+    # All-float32 input keeps the fitted estimator's output dtype
+    if is_float32:
+        assert list(applied.dtypes) == list(fitted.dtypes)
+    assert list(applied.columns) == list(fitted.columns)
+    np.testing.assert_allclose(
+        applied.drop(columns="Metadata_id").to_numpy(dtype=float),
+        fitted.drop(columns="Metadata_id").to_numpy(dtype=float),
+        rtol=1e-5,
+        atol=1e-6,
+    )
+
+
+def test_onnx_transform_rejects_non_numeric_values(tmp_path):
+    """A non-numeric value cannot be cast to float64, so applying the
+    transform directly fails loudly instead of producing garbage."""
+    path = tmp_path / "t.onnx"
+    save_normalize_transform(_fitted_scaler("standardize"), "standardize", path)
+    loaded, *_ = load_normalize_transform(path)
+
+    bad = data_df.astype(object)
+    bad.loc[0, "x"] = "not a number"
+    with pytest.raises(ValueError, match="could not convert"):
+        loaded.transform(bad)
