@@ -429,6 +429,21 @@ def test_get_pairwise_correlation_missing_values_in_row_blocks(monkeypatch):
     np.testing.assert_allclose(cor_df.to_numpy(), data_df.corr().to_numpy(), rtol=1e-10)
 
 
+def test_get_pairwise_correlation_small_spread_far_from_median():
+    """A pair whose shared profiles vary little but sit far from the median
+    must keep its correlation (here 1), not become NaN and leave pairwise_df.
+    """
+    data_df = pd.DataFrame({
+        "Cells_x": [0, 0, 0, 1e6, 1e6 + 1],
+        "Cells_y": [np.nan, np.nan, np.nan, 0, 1],
+    })
+    cor_df, pair_df = get_pairwise_correlation(data_df, method="pearson")
+
+    np.testing.assert_allclose(cor_df.to_numpy(), data_df.corr().to_numpy())
+    assert pair_df[["pair_a", "pair_b"]].values.tolist() == [["Cells_y", "Cells_x"]]
+    np.testing.assert_allclose(pair_df["correlation"], [1.0])
+
+
 def test_pairwise_corr_with_inf_and_nan():
     data_df = pd.concat([
         pd.DataFrame({"x": [1, 3, 8, 3], "y": [5, 3, 1, None]}),

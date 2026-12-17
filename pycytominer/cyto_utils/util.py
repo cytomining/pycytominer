@@ -389,7 +389,8 @@ def extract_image_features(
 
 
 def _pearson_with_missing_values(values: np.ndarray) -> np.ndarray:
-    """Compute the Pearson correlation of each pair of morphological features.
+    """Compute the Pearson correlation of each pair of morphological features
+    that contains missing values.
 
     Each pair uses only the profiles where both features have a value. Matrix
     products compute all pairs at once, over blocks of
@@ -415,41 +416,63 @@ def _pearson_with_missing_values(values: np.ndarray) -> np.ndarray:
     # median, so it becomes exactly 0.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # a feature with no values
-        center = np.nanmedian(values, axis=0)
+        feature_medians = np.nanmedian(values, axis=0)
 
-    # Entry [i, j] of each sum is over the profiles where features i and j both
-    # have a value
+    # Entry [a, b] of each matrix below is over the profiles where feature a
+    # and feature b both have a value
     n_features = values.shape[1]
-    n, sum_x, sum_xx, sum_xy = (np.zeros((n_features, n_features)) for _ in range(4))
+    shared_counts, sums, sums_of_squares, sums_of_products = (
+        np.zeros((n_features, n_features)) for _ in range(4)
+    )
     for start in range(0, len(values), _CORRELATION_BLOCK_ROWS):
-        # grab a block of profiles to limit memory usage. The block is centered,
-        # so that the sums are small and so the rounding errors.
+        # a block of profiles at a time, to limit memory usage
         block = values[start : start + _CORRELATION_BLOCK_ROWS]
 
-        # compute the sums over the profiles where both features have a value.
-        # A missing value adds 0 to the sums, and is not counted in n.
+        # center the block on the medians; a missing value becomes 0, so it
+        # adds nothing to the sums, and is not counted in shared_counts
         present = ~np.isnan(block)
-        x = np.where(present, block - center, 0.0)  # a missing value adds 0
+        centered = np.where(present, block - feature_medians, 0.0)
 
-        # convert present to float so that the matrix products below are float, not bool.
+        # float, so that the matrix products below are float, not bool
         present = present.astype(float)
 
-        # compute the sums over the profiles where both features have a value.
-        n += present.T @ present  # number of profiles shared by features i and j
-        sum_x += x.T @ present  # sum of feature i
-        sum_xx += (x * x).T @ present  # sum of squares of feature i
-        sum_xy += x.T @ x  # sum of products of features i and j
+        # profiles shared by features a and b
+        shared_counts += present.T @ present
 
-    # Compute the correlation matrix from the sums.
+        # sum of feature a over the shared profiles
+        sums += centered.T @ present
+
+        # sum of squares of feature a over the shared profiles
+        sums_of_squares += (centered * centered).T @ present
+
+        # sum of products of features a and b over the shared profiles
+        sums_of_products += centered.T @ centered
+
+    # Compute the correlation matrix from the sums. A matrix's transpose gives
+    # the same value for feature b.
     with np.errstate(divide="ignore", invalid="ignore"):
-        covariance = sum_xy - sum_x * sum_x.T / n
-        variance = sum_xx - sum_x**2 / n
-        # A feature with the same value in all the profiles it shares with
-        # another feature can keep a tiny rounding left-over (at most about 1e-12
-        # of sum_xx) instead of 0. Make it NaN, as pandas does: else the
-        # correlation is noise, or even infinite.
-        variance[variance <= 1e-9 * sum_xx] = np.nan
-        return covariance / np.sqrt(variance * variance.T)
+        covariance = sums_of_products - sums * sums.T / shared_counts
+        variance = sums_of_squares - sums**2 / shared_counts
+        correlation = covariance / np.sqrt(variance * variance.T)
+
+    # The sums are imprecise when a feature is constant, or varies little far
+    # from its median, on the shared profiles. Recompute these rare pairs
+    # directly. A feature equal to its median there is constant and stays NaN.
+    imprecise = (variance <= 1e-9 * sums_of_squares) & (sums_of_squares > 0)
+    imprecise_pairs = np.nonzero(np.triu(imprecise | imprecise.T))
+    for feature_a, feature_b in zip(*imprecise_pairs):
+
+        # select the profiles where both features have a value, and compute the correlation
+        profiles_a, profiles_b = values[:, feature_a], values[:, feature_b]
+        shared = ~np.isnan(profiles_a) & ~np.isnan(profiles_b)
+        shared_a, shared_b = profiles_a[shared], profiles_b[shared]
+
+        # constant features do not have a correlation, so return NaN. Otherwise, compute the correlation.
+        constant = shared_a.min() == shared_a.max() or shared_b.min() == shared_b.max()
+        correlation[feature_a, feature_b] = correlation[feature_b, feature_a] = (
+            np.nan if constant else np.corrcoef(shared_a, shared_b)[0, 1]
+        )
+    return correlation
 
 
 @deprecate_renamed_parameter(old_name="population_df", new_name="profiles")
