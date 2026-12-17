@@ -461,7 +461,6 @@ def _pearson_with_missing_values(values: np.ndarray) -> np.ndarray:
     imprecise = (variance <= 1e-9 * sums_of_squares) & (sums_of_squares > 0)
     imprecise_pairs = np.nonzero(np.triu(imprecise | imprecise.T))
     for feature_a, feature_b in zip(*imprecise_pairs):
-
         # select the profiles where both features have a value, and compute the correlation
         profiles_a, profiles_b = values[:, feature_a], values[:, feature_b]
         shared = ~np.isnan(profiles_a) & ~np.isnan(profiles_b)
