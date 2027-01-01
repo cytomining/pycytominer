@@ -1,6 +1,6 @@
 repos:
 -   repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: "v0.17.6"
+    rev: "v0.17.8"
     hooks:
     -   id: ruff-check
         exclude: tutorials/nbconverted/
@@ -24,11 +24,11 @@ repos:
     hooks:
     -   id: actionlint
 -   repo: https://github.com/hadolint/hadolint
-    rev: v2.15.1
+    rev: v2.17.0
     hooks:
     -   id: hadolint-docker
 -   repo: https://github.com/tox-dev/pyproject-fmt
-    rev: "v2.31.2"
+    rev: "v2.31.6"
     hooks:
     -   id: pyproject-fmt
     # validates CITATION.cff file formatting expectations
