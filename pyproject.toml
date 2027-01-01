@@ -49,7 +49,7 @@ classifiers = [
 ]
 dynamic = [ "version" ]
 dependencies = [
-  "clevercsv>=0.8.5,<0.9",
+  "clevercsv>=0.8.5,<0.10",
   "fire>=0.5",
   "numpy>=1.16.5",
   "pandas>=1.2",
@@ -88,7 +88,7 @@ scripts.pycytominer = "pycytominer.cli:main"
 [dependency-groups]
 dev = [
   "codecov>=2.1.12",
-  "mypy>=1.11.2,<2.5",
+  "mypy>=1.11.2,<2.6",
   "pandas-stubs==2.3.3.260113",
   "pre-commit>=3.3.2",
   "pytest>=5.0.1",
